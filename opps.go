@@ -7,8 +7,10 @@ package main
 // then follow its primary renewal: the opportunity of type Renewal or Renewal w/ Upsell with
 // the earliest term end.
 //
-// Five fields can be edited here by a person (PATCH /api/opportunities/:id); those edits are
-// written to Salesforce first, with the sf CLI, and saved here only when Salesforce took them.
+// Seven fields can be edited here by a person (PATCH /api/opportunities/:id): the three risk
+// amounts, the renewal status, the CSG notes, the next step and the current status. Those
+// edits are written to Salesforce first, with the sf CLI, and saved here only when Salesforce
+// took them. Every other field is filled in by an update and cannot be changed by a person.
 
 import (
 	"database/sql"
@@ -87,6 +89,50 @@ var sfOppFields = map[string]string{
 	"riskWorst":      "RenewalRiskWorstCase__c",
 	"renewalStatus":  "Renewal_Status__c",
 	"csgNotes":       "CSM_Notes__c",
+	"nextStep":       "NextStep",
+	"currentStatus":  "Current_Status__c",
+}
+
+// sfOppStamps are the days Salesforce keeps for a text a person may edit: the day the text
+// last changed. A person cannot set them. After an edit of the text went to Salesforce they
+// are read back, so the copy here stays equal to Salesforce.
+var sfOppStamps = map[string]struct{ key, col, field string }{
+	"nextStep":      {"nextStepDate", "next_step_date", "Next_Steps_Last_Modified_Date__c"},
+	"currentStatus": {"currentStatusDate", "current_status_date", "Current_Status_Last_Modified__c"},
+}
+
+// readOppStamps reads from Salesforce the days that belong to the texts just written there,
+// and returns the ones that differ from the copy here. An answer that cannot be read leaves
+// them as they are: the next update brings them.
+func readOppStamps(cur Opportunity, changes []fieldVal) []fieldVal {
+	var names []string
+	for _, c := range changes {
+		if st, ok := sfOppStamps[c.key]; ok {
+			names = append(names, st.field)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	sfMu.Lock()
+	rec, err := sfRecord("Opportunity", cur.SfID, names)
+	sfMu.Unlock()
+	if err != nil {
+		return nil
+	}
+	var out []fieldVal
+	for _, c := range changes {
+		st, ok := sfOppStamps[c.key]
+		if !ok {
+			continue
+		}
+		day, err := vDay(rec[st.field], st.key)
+		if err != nil || sameValue(cur.col(st.col), day) {
+			continue
+		}
+		out = append(out, fieldVal{st.key, st.col, day})
+	}
+	return out
 }
 
 // oppInput is one validated opportunity from a request, sorted by field name.
@@ -381,9 +427,9 @@ func getOpp(q querier, id string) (Opportunity, error) {
 }
 
 // updateOpp changes fields of one opportunity. From the AI it is a plain save of what
-// Salesforce holds. From a person only the five editable fields are accepted, and they go to
-// Salesforce first: if Salesforce refuses, or holds a value newer than the one shown here
-// (and force is not set), nothing is saved.
+// Salesforce holds. From a person only the editable fields (sfOppFields) are accepted, and
+// they go to Salesforce first: if Salesforce refuses, or holds a value newer than the one
+// shown here (and force is not set), nothing is saved.
 func (a *App) updateOpp(id string, body any, source string, force bool) (Opportunity, error) {
 	in, err := validateOpp(body, false)
 	if err != nil {
@@ -417,6 +463,9 @@ func (a *App) updateOpp(id string, body any, source string, force bool) (Opportu
 		}
 		if res, err = pushSF("Opportunity", cur.SfID, push, force); err != nil {
 			return cur, err
+		}
+		if pushed(res) {
+			changes = append(changes, readOppStamps(cur, changes)...)
 		}
 	}
 	var out Opportunity

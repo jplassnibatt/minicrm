@@ -34,7 +34,6 @@
     ['Account', 'owner', 'Account Owner', 'pick', A('accountOwner')],
     ['Account', 'status', 'Status', 'pick', A('status')],
     ['Account', 'arr', 'ARR', 'money', A('arr')],
-    ['Account', 'pdArr', 'PD ARR', 'money', A('pdArr')],
     ['Account', 'bucket', 'Bucket', 'pick', A('bucketName')],
     ['Account', 'country', 'Country', 'pick', A('country')],
     ['Account', 'team', 'Team', 'pick', A('team')],
@@ -92,6 +91,7 @@
     ['Tracking', 'sfPushedWhat', 'What was sent to Salesforce', 'text', A('sfPushedWhat')],
   ].map(([group, key, label, type, get]) => ({ group, key, label, type, get }));
   const FIELD = Object.fromEntries(FIELDS.map(f => [f.key, f]));
+  FIELD.pdArr = FIELD.arr; // "PD ARR" is gone: a saved view that still names it shows ARR
   // Looking a key up in a stored config: only a name that is really in the list counts.
   const own = (obj, k) => (typeof k === 'string' && Object.hasOwn(obj, k) ? obj[k] : undefined);
   const GROUPS = [...new Set(FIELDS.map(f => f.group))];

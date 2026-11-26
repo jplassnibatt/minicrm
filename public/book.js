@@ -227,7 +227,7 @@ ${who}
       // The panel every view shares, when it is open and nothing is being typed into it.
       if (state.openId && $('#drawer').open && !state.editing) {
         const open = await api('/accounts/' + state.openId);
-        if (state.openId === open.id) { state.notes = open.notes; redrawPanel(open); }
+        if (state.openId === open.id) { state.notes = open.extra_notes; redrawPanel(open); }
       }
       if (after) after(res);
     } catch (e) { fail(e); }

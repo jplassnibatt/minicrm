@@ -6,7 +6,12 @@
 // when the CSM asks the AI for an update, instead of from the tracker's scheduled sync.
 (() => {
   const B = window.Book, KEY = 'hernan';
-  const on = page => B.showing(KEY, page);
+  // Main view (main.js) shows this view's Today page among its own. There an account opens in
+  // the panel every view shares, and the other pages of this view are a view away.
+  const here = () => state.layout === KEY || state.layout === 'main' && state.view === 'today';
+  const on = page => here() && state.view === page;
+  const myTasks = () => (state.layout === KEY ? '“My tasks” in the Haroldo view' : '“My tasks”');
+  const updateBtn = () => (state.layout === KEY ? '“Update data” in the sidebar' : '“Update data” at the top right');
   const { daysBetween, addDays, maxDate, sum, plural } = B;
 
   // ---------------------------------------------------------------- the tracker's constants
@@ -181,13 +186,13 @@
   let slack = { checked: false, items: [] };
   let meetings = { synced: null, upcoming: [], calls: [] };
 
-  // One account as the tracker's rules expect it. ARR is the product ARR when the account has
-  // one; the renewal fields come from the renewal its term end follows.
+  // One account as the tracker's rules expect it. ARR is the account's ARR, the same number
+  // as in the other views; the renewal fields come from the renewal its term end follows.
   function adapt(row) {
     const p = B.primaryRenewal(row) || {}, g = row.engagement || {};
     const span = (l, f, n) => (day(l) ? { l: day(l), f: day(f), n: typeof n === 'number' ? n : null } : null);
     return deriveAccount({
-      id: row.id, sfId: row.sfId || '', name: row.name, arr: row.pdArr ?? row.arr ?? 0, owner: row.accountOwner || '', country: row.country || '',
+      id: row.id, sfId: row.sfId || '', name: row.name, arr: row.arr ?? 0, owner: row.accountOwner || '', country: row.country || '',
       team: row.team || '', subdomain: row.subdomain || '', ews: row.ews ?? null, termEnd: row.termEnd || null, autoRenew: row.autorenew,
       renewalStatus: row.renewalStatus || '', renewalAmount: p.renewalAmount ?? null, riskML: p.riskMostLikely ?? null, riskBest: p.riskBest ?? null,
       riskWorst: p.riskWorst ?? null, nextStep: p.nextStep || '', nextStepDate: p.nextStepDate || null, currentStatus: p.currentStatus || '',
@@ -448,7 +453,7 @@
   }
   function emptyState() {
     return `<div class="hn"><div class="hn-empty"><h2>No accounts loaded yet</h2><p>This view shows your active accounts with ARR above zero${hidden ? ` (${plural(hidden, 'active account')} with no ARR ${hidden === 1 ? 'is' : 'are'} not shown)` : ''}.
-      Press “Update data” in the sidebar to read them from Salesforce or to get a request for your AI assistant.</p>
+      Press ${updateBtn()} to read them from Salesforce or to get a request for your AI assistant.</p>
       <button type="button" class="btn" data-hn="update">Update data</button></div></div>`;
   }
 
@@ -773,15 +778,15 @@
         ${pill(waiting.length, 'waiting for your reply', 'amber')}
         ${slack.checked ? pill(slack.items.length, 'waiting on Slack', 'amber') : ''}
       </div>
-      ${activity.synced ? '' : '<div class="hn-alert amber">Tasks, mail and meetings have not been loaded yet. Press “Update data” in the sidebar: your Salesforce tasks, meetings and calls are read right there, and the mail and Slack messages waiting for you come through your AI assistant.</div>'}
+      ${activity.synced ? '' : '<div class="hn-alert amber">Tasks, mail and meetings have not been loaded yet. Press ${updateBtn()}: your Salesforce tasks, meetings and calls are read right there, and the mail and Slack messages waiting for you come through your AI assistant.</div>'}
       ${startSec}${mt}${pc}
       ${sec('Waiting for your reply', activity.waitingChecked ? 'Customer wrote last · checked against your mailbox · last 21 days' : 'Customer wrote last · last 21 days', waiting.map(wRow).join(''))}
       ${sec('Slack: waiting for your reply', 'Mentions, DMs and threads waiting for you', slack.items.map(slRow).join(''))}
       ${sec('Follow-ups', 'Due within 7 days or overdue', chooser + fups.map(fRow).join(''))}
       ${sec('Salesforce tasks', 'Assigned to you · on accounts in your book', taskBody)}
       ${empty ? '<div class="panel"><div class="hn-none">Nothing pending today.</div></div>' : ''}
-      ${activity.tasksOther ? `<div class="hn-other">${plural(activity.tasksOther, 'more open Salesforce task')} assigned to you ${activity.tasksOther === 1 ? 'belongs' : 'belong'} to accounts outside this book. They are under “My tasks” in the Haroldo view.</div>` : ''}
-      ${activity.synced ? `<div class="hn-other">Tasks, mail and meetings loaded ${fmtStamp(activity.synced)}. A task’s status and comments can be changed under “My tasks” in the Haroldo view.</div>` : ''}
+      ${activity.tasksOther ? `<div class="hn-other">${plural(activity.tasksOther, 'more open Salesforce task')} assigned to you ${activity.tasksOther === 1 ? 'belongs' : 'belong'} to accounts outside this book. They are under ${myTasks()}.</div>` : ''}
+      ${activity.synced ? `<div class="hn-other">Tasks, mail and meetings loaded ${fmtStamp(activity.synced)}. A task’s status and comments can be changed under ${myTasks()}.</div>` : ''}
     </div>`;
   }
   async function renderToday() {
@@ -1244,7 +1249,7 @@
 <p>The data comes from Salesforce, Snowflake, Gong, your mail, your calendar and Slack. <b>Update data</b> at the foot of the sidebar brings it in for the whole book, and <b>Update data</b> at the top of an account’s box for that one account. The line above the button says when the book was last updated, which way and by whom; press it for the full list. There are two ways to update, both in that box:</p>
 <ul><li><b>Update from Salesforce</b>: MiniCRM reads Salesforce itself, with the sf command on this computer. It brings the account fields, the open renewals, the EWS score, plan and usage, the last email and call, your own emails and calls, your open Salesforce tasks and, for the whole book, your coming meetings and recent calls (Gong keeps those in Salesforce). It does not add accounts and writes nothing to Salesforce.</li>
 <li><b>The request for your AI assistant</b>: for what Salesforce does not hold. New accounts, the Slack links, the account details, the EWS history from Snowflake, and the mail and Slack messages waiting for your reply.</li></ul>
-<p>Nothing runs on a schedule, so a change in Salesforce shows up after the next update you ask for. Your contacts, follow-ups, notes, statuses and thresholds are stored in MiniCRM, and no update changes them.</p>` },
+<p>Nothing runs on a schedule, so a change in Salesforce shows up after the next update you ask for. Your contacts, follow-ups, statuses and thresholds are stored in MiniCRM, and no update changes them. The figures of an account and its details come from an update and cannot be edited here.</p>` },
       { id: 'faq-risk', title: 'FAQ · Renewals and risk', body: `
 <p><b>Is a renewal flag the same as account health?</b><br>No. A flag is only what Salesforce says about the renewal: the status someone set (Red, Yellow, Green), the forecast, and how the contract renews. <b>Auto-Renew</b>, <b>Upcoming</b> and <b>No status yet</b> mean that nobody has set a risk status, not that the account is healthy. An Auto-Renew account can have a low EWS or no contact for months. For real health, look at EWS, bucket, Priority and On radar.</p>
 <p><b>What does “At Risk” mean?</b><br>An account is flagged <b>At Risk</b> when either of these is true: (1) its renewal status in Salesforce is <b>Red</b>, or (2) its renewal forecast shows a <b>Worst Case loss of ${fmtMoney(RISK_ABS)} or more, or ${Math.round(RISK_PCT * 100)}% or more of the renewal amount</b>, even if the status is not Red. Confirmed Churn and Confirmed Downgrade are stronger flags and take priority over it.</p>
@@ -1273,7 +1278,7 @@
 <p><b>Where do detected tasks come from?</b><br>When you ask the AI for an update, it can propose tasks from your email, Slack, Salesforce, Zoom and Gong. You accept or discard each one. One you accepted or discarded does not come back.</p>
 <p><b>Why doesn’t something I just changed in Salesforce show up?</b><br>MiniCRM holds what the last update brought. Press <b>Update data</b> and then <b>Update from Salesforce</b>.</p>
 <p><b>Why does my account count differ from Salesforce?</b><br>This view shows your active accounts with ARR above zero.</p>
-<p><b>Does this view change anything in Salesforce?</b><br>Only <b>Add to CSG Notes</b> under Notes to log, which puts the line at the top of the renewal’s CSG Notes in Salesforce when saving to Salesforce is turned on. Contacts, follow-ups, statuses and notes you write here stay in MiniCRM. The <b>Full record</b> panel and the other views have their own rules.</p>
+<p><b>Does this view change anything in Salesforce?</b><br>Only <b>Add to CSG Notes</b> under Notes to log, which puts the line at the top of the renewal’s CSG Notes in Salesforce when saving to Salesforce is turned on. Contacts, follow-ups and statuses you set here stay in MiniCRM. The <b>Full record</b> panel and the other views have their own rules.</p>
 <p><b>What is Demo mode?</b><br>A switch in Settings that replaces customer names on screen with “Account 01, 02…”. It is for recordings and screen sharing and does not change any data.</p>
 <p><b>Are my appearance settings saved?</b><br>Yes, in your browser: light, dark or auto mode, and accent color. The ARR threshold and the radar criteria are saved in MiniCRM’s settings, with your name and initials.</p>` },
     ];
@@ -1308,7 +1313,7 @@
   // After a write: everything derived again, and the page on screen drawn again.
   function redraw() {
     prep();
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     setChrome();
     const draw = { today: drawToday, overview: drawOverview, accounts: drawAccounts, m2m: drawM2m, tasks: fillTasks }[state.view];
     if (draw) draw();
@@ -1446,7 +1451,6 @@
   // However it was closed. The event can arrive after the next account was opened.
   $('#drawer').addEventListener('close', () => { if (!boxShown()) panel = null; });
   const closeBtn = '<button class="icon-btn" id="drawer-close" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
-  const nl = s => String(s ?? '').replace(/\r\n?/g, '\n');
   // Who last updated the account, which way and when: the line every view shows under the
   // account's name, in this view's tags and date format.
   const UP_CLS = { sf: 'up-sf', ai: 'up-ai', push: 'up-human', local: 'up-human' };
@@ -1474,7 +1478,7 @@
       ${notes}</div>`;
   }
   // What the form of the panel holds.
-  const formVals = () => ({ nf: $('#hn-nf').value, fn: $('#hn-fn').value, status: $('#hn-status').value, channel: $('#hn-channel').value, lc: $('#hn-lc').value, notes: nl($('#hn-notes').value) });
+  const formVals = () => ({ nf: $('#hn-nf').value, fn: $('#hn-fn').value, status: $('#hn-status').value, channel: $('#hn-channel').value, lc: $('#hn-lc').value });
   const panelDirty = () => !!panel && !!$('#hn-nf') && JSON.stringify(formVals()) !== panel.base;
   function openAccount(id) {
     const e = byId.get(id);
@@ -1513,8 +1517,8 @@
             <label class="field"><span>Channel</span><select id="hn-channel">${CHANNELS.map(ch => `<option${ch === (t.lastChannel || 'Call') ? ' selected' : ''}>${ch}</option>`).join('')}</select></label>
             <label class="field"><span>Last contact</span><input type="date" id="hn-lc" value="${esc(t.lastContact || '')}" max="${today}"></label>
           </div></details>
-        <details class="hn-ctx hn-fold"${t.notes ? ' open' : ''}><summary>Notes</summary>
-          <div class="hn-fold-body"><label class="field" title="The account’s details: the same text the full record shows"><span>Notes</span><textarea id="hn-notes" maxlength="20000" placeholder="Context, stakeholders, next steps">${esc(t.notes)}</textarea></label></div></details>
+        <details class="hn-ctx hn-fold"${t.notes ? ' open' : ''}><summary>Details <span class="muted">(written by your AI assistant; not editable here)</span></summary>
+          <div class="hn-fold-body"><div class="note-text" title="The account’s details: the same text the full record shows">${t.notes ? mdLinks(t.notes) : '<span class="muted">None yet. Your AI assistant writes them when it updates this account.</span>'}</div></div></details>
         <div class="hn-history"><h3>History</h3>
           ${hist.length ? hist.map(h => `<div class="hn-h"><div class="h-note">${esc(h.note) || '<span class="muted">No note</span>'}</div>
             <div class="h-meta"><span class="num">${fmtDate(h.date)}</span> · <span>${CH_ICON[h.channel] || ''} ${esc(h.channel) || '-'}</span>${h.status ? ' · ' + statusTag(h.status) : ''}</div></div>`).join('')
@@ -1546,7 +1550,6 @@
     set('contactStatus', status, t.status);
     set('lastContact', lc, t.lastContact);
     if (f.channel !== JSON.parse(panel.base).channel || (lc && lc !== t.lastContact)) set('lastChannel', f.channel, t.lastChannel);
-    if (f.notes.trim() !== nl(t.notes).trim()) body.details = f.notes;
     // a new contact date or a new status goes into the history
     const prevStatus = effectiveStatus(t), prevLc = t.lastContact || null;
     const log = lc !== prevLc || status !== prevStatus
@@ -1809,7 +1812,7 @@
 
   // ================================================================ events
   document.addEventListener('click', ev => {
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     const t = ev.target;
     if (!t.closest('#hn-pop')) { const q = t.closest('[data-hn="quick"]'); if (!q) closePop(); }
     if (!t.closest('#hn-settings, [data-hn="settings"]')) closeSettings(); // a click anywhere else closes Settings
@@ -1821,7 +1824,7 @@
     if (!el || el.disabled) return;
     const v = el.dataset.v;
     switch (el.dataset.hn) {
-      case 'acct': closePop(); return openAccount(Number(v));
+      case 'acct': closePop(); return state.layout === KEY ? openAccount(Number(v)) : openDrawer(v);
       case 'quick': return quickClick(el);
       case 'pop-close': return closePop();
       case 'chip-go': return goChip(v);
@@ -1869,7 +1872,7 @@
     if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey) && panel && boxShown() && !$('#modal').open) saveAccount();
   });
   $('#content').addEventListener('input', ev => {
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     const t = ev.target;
     if (t.dataset.hnf === 'q') { ui.acc.q = t.value; ui.acc.page = 1; drawAccTable(); }
     if (t.dataset.hnm === 'q') { ui.m2m.q = t.value; ui.m2m.page = 1; drawM2mTable(); }
@@ -1877,7 +1880,7 @@
     if (t.id.startsWith('hn-d-')) ui.drafts[t.id.slice(5)] = t.value; // an edited draft survives a redraw
   });
   $('#content').addEventListener('change', ev => {
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     const t = ev.target;
     if (t.dataset.hnf && t.dataset.hnf !== 'q') { ui.acc[t.dataset.hnf] = t.value; ui.acc.page = 1; drawAccTable(); }
     if (t.dataset.hnm && t.dataset.hnm !== 'q') { ui.m2m[t.dataset.hnm] = t.value; ui.m2m.page = 1; drawM2mTable(); }
@@ -1886,14 +1889,14 @@
     if (t.id === 'hn-tk-to') tkUi.to = t.value;
   });
   $('#content').addEventListener('submit', ev => {
-    if (state.layout !== KEY || ev.target.id !== 'hn-tk-form') return;
+    if (!here() || ev.target.id !== 'hn-tk-form') return;
     ev.preventDefault();
     tkAdd().catch(fail);
   });
   // <details> left open stay open when the page is drawn again (toggle does not bubble).
   $('#content').addEventListener('toggle', ev => {
     const d = ev.target;
-    if (state.layout !== KEY || !d.dataset || !d.dataset.keep) return;
+    if (!here() || !d.dataset || !d.dataset.keep) return;
     if (d.open) ui.open.add(d.dataset.keep); else ui.open.delete(d.dataset.keep);
   }, true);
   $('#drawer').addEventListener('change', ev => {
@@ -1905,6 +1908,18 @@
   const sub = () => (E.length || hidden ? `${plural(E.length, 'account')} · ${fmtDate(todayISO())}${hidden ? ` · ${plural(hidden, 'active account')} with no ARR not shown` : ''}` : '');
   // The number next to a page's name is amber when it asks for something: what is due
   // today, the tasks waiting, and the accounts while a filter is set.
+  // For the Radar filter of Main view's Buckets page (app.js): the choices, and the ids of the
+  // accounts that match one. The first choice is any signal; the others are one criterion each.
+  const RADAR_ANY = 'On radar';
+  window.HernanRadar = {
+    options: () => [RADAR_ANY, ...RADAR_ROWS.map(r => r.label)],
+    async ids(choice) {
+      await B.ensure();
+      prep();
+      const row = RADAR_ROWS.find(r => r.label === choice), sig = row && Number(row.k.slice(1));
+      return E.filter(e => (row ? e.signals.some(s => s.id === sig) : e.signals.length)).map(e => e.a.id);
+    },
+  };
   const amber = () => 'amber';
   const page = (key, title, icon, render, count, countClass) => ({ key, title, sub, icon, render, count, countClass });
   registerLayout(KEY, {

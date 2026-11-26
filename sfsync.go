@@ -230,7 +230,7 @@ func (a *App) syncMTM(r row) *mtmSyncResult {
 	}
 	m := reSFAcct.FindStringSubmatch(r.AccountLink)
 	if m == nil {
-		return fail("this account has no Salesforce link (add it under Account details)")
+		return fail("this account has no Salesforce link (your AI assistant adds it)")
 	}
 	sfMu.Lock()
 	defer sfMu.Unlock()
@@ -287,7 +287,7 @@ func (a *App) refreshMTM(id string) (row, *mtmSyncResult, error) {
 	}
 	m := reSFAcct.FindStringSubmatch(r.AccountLink)
 	if m == nil {
-		return r, nil, bad("This account has no Salesforce link (add it under Account details)")
+		return r, nil, bad("This account has no Salesforce link (your AI assistant adds it)")
 	}
 	sfMu.Lock()
 	recordID, text, err := sfFindSummary(m[1])

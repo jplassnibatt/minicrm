@@ -144,7 +144,8 @@ func TestNewAccountFields(t *testing.T) {
 	if p.SfID != acmeSfID {
 		t.Errorf("sfId = %q, want the id in the Salesforce link", p.SfID)
 	}
-	if p.PdArr == nil || *p.PdArr != 42000 || p.Country != "Chile" || p.ActiveSubdomains == nil || *p.ActiveSubdomains != 2 {
+	// "pdArr" is still read in a request, and ignored
+	if p.Country != "Chile" || p.ActiveSubdomains == nil || *p.ActiveSubdomains != 2 {
 		t.Errorf("fields not stored: %+v", p)
 	}
 	if str(p.EwsAsOf) != "2026-11-20" {
@@ -181,7 +182,10 @@ func TestNewAccountFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ := json.Marshal(mustAccount(t, a, "2"))
-	for _, want := range []string{`"adoption":null`, `"opportunities":[]`, `"contacts":[]`, `"sfId":""`, `"pdArr":null`} {
+	for _, want := range []string{`"adoption":null`, `"opportunities":[]`, `"contacts":[]`, `"sfId":""`} {
+		if strings.Contains(string(raw), `"pdArr"`) {
+			t.Error("account JSON still has pdArr")
+		}
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("account JSON lacks %s", want)
 		}
@@ -290,6 +294,115 @@ func TestOppEditGoesToSalesforceFirst(t *testing.T) {
 	wantErr(t, err, 400, "stage comes from Salesforce")
 	_, err = a.updateOpp("99", mustJSON(t, `{"csgNotes": "x"}`), "", false)
 	wantErr(t, err, 404, "Opportunity 99 not found")
+}
+
+// A person edits the next step and the current status too. Salesforce keeps the day each
+// last changed; a person cannot set those days, and after the edit they are read back.
+func TestOppNextStepAndCurrentStatus(t *testing.T) {
+	a, sf := newOppApp(t)
+	sf.fields["NextStep"], sf.fields["Current_Status__c"] = nil, nil
+	// What Salesforce will answer once it has taken the edit.
+	sf.fields["Next_Steps_Last_Modified_Date__c"] = "2026-11-26T21:30:00.000+0000"
+	sf.fields["Current_Status_Last_Modified__c"] = "2026-11-20T10:00:00.000+0000"
+	o, err := a.updateOpp("1", mustJSON(t, `{"nextStep": "Send the proposal"}`), "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.SfSync == nil || o.SfSync.Status != "synced" || o.NextStep != "Send the proposal" || str(o.NextStepDate) != "2026-11-26" {
+		t.Errorf("after the next step: %+v", o)
+	}
+	if o.CurrentStatusDate != nil {
+		t.Errorf("current status date = %s, want it untouched: its text was not edited", str(o.CurrentStatusDate))
+	}
+	if len(sf.patches) != 1 || len(sf.patches[0]) != 1 || sf.patches[0]["NextStep"] != "Send the proposal" {
+		t.Errorf("sent %v, want only the next step", sf.patches)
+	}
+	if p := mustAccount(t, a, "1"); p.SfPushedWhat != "Next step" {
+		t.Errorf("the account says %q was written to Salesforce", p.SfPushedWhat)
+	}
+	o, err = a.updateOpp("1", mustJSON(t, `{"currentStatus": "Waiting for legal"}`), "", false)
+	if err != nil || o.CurrentStatus != "Waiting for legal" || str(o.CurrentStatusDate) != "2026-11-20" || sf.fields["Current_Status__c"] != "Waiting for legal" {
+		t.Errorf("after the current status: %v %+v", err, o)
+	}
+	// The days belong to Salesforce.
+	for _, k := range []string{"nextStepDate", "currentStatusDate"} {
+		_, err = a.updateOpp("1", mustJSON(t, `{"`+k+`": "2026-12-01"}`), "", false)
+		wantErr(t, err, 400, k+" comes from Salesforce")
+	}
+	// With the sync off the text is kept here only and no day is read.
+	t.Setenv("MINICRM_SF_SYNC", "off")
+	n := sf.calls
+	o, err = a.updateOpp("1", mustJSON(t, `{"nextStep": "Typed while off"}`), "", false)
+	if err != nil || o.NextStep != "Typed while off" || str(o.NextStepDate) != "2026-11-26" || sf.calls != n {
+		t.Errorf("sync off: %v %+v (sf calls %d -> %d)", err, o, n, sf.calls)
+	}
+}
+
+// What an update fills in cannot be changed by a person: only their own tracking and the MTM
+// comments can. The AI may write every field.
+func TestAccountFieldsAPersonMayChange(t *testing.T) {
+	a := newMergeApp(t, nil)
+	t.Setenv("MINICRM_SF_SYNC", "off")
+	if _, err := a.createAccount(mustJSON(t, `{"name": "Acme", "arr": 100, "details": "from the AI", "accountOwner": "Jane Doe"}`), "ai"); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{
+		`{"name": "Acme Inc"}`, `{"sfId": "` + acmeSfID + `"}`, `{"accountLink": "` + acmeLink + `"}`, `{"accountOwner": "X"}`,
+		`{"accountOwnerLink": "https://example.slack.com/team/U1"}`, `{"renewalManager": "X"}`,
+		`{"renewalManagerLink": "https://example.slack.com/team/U2"}`, `{"slackChannel": "#x"}`, `{"arr": 5}`,
+		`{"country": "Chile"}`, `{"team": "West"}`, `{"activeSubdomains": 2}`, `{"details": "mine"}`, `{"termEnd": "2030-01-31"}`,
+		`{"autorenew": true}`, `{"renewalStatus": "Red"}`, `{"ews": 50}`, `{"subdomain": "acme"}`, `{"ewsM1": 1}`, `{"ewsM3": 1}`,
+		`{"ewsM6": 1}`, `{"ewsAsOf": "2026-11-20"}`, `{"lastEmail": "2026-11-20"}`, `{"lastGong": "2026-11-20"}`,
+		`{"lastGongMine": "2026-11-20"}`, `{"lastEngDate": "2026-11-20"}`, `{"lastEngType": "Call"}`, `{"lastEngSubject": "QBR"}`,
+		`{"adoption": {"users": 4}}`, `{"engagement": {"callCount": 1}}`, `{"opportunities": []}`,
+		`{"extra_notes": "must not be kept", "arr": 5}`, `{"notes": "must not be kept", "arr": 5}`,
+	} {
+		_, err := a.updateAccount("1", mustJSON(t, body), "")
+		wantErr(t, err, 400, "is filled in by an update and cannot be changed here")
+	}
+	p := mustAccount(t, a, "1")
+	if p.Name != "Acme" || p.Details != "from the AI" || p.NoteCount != 0 || p.ManualUpdatedAt != nil {
+		t.Errorf("a refused change left something behind: %+v", p)
+	}
+	// A value that is already there is not a change, so a form that sends it back is fine.
+	if _, err := a.updateAccount("1", mustJSON(t, `{"details": "from the AI", "risk": "Yes"}`), ""); err != nil {
+		t.Errorf("an unchanged value was refused: %v", err)
+	}
+	r, err := a.updateAccount("1", mustJSON(t, `{"cadence": "Weekly", "extra_notes": "called them", "mtmComments": "11/26/26 note",
+		"contactStatus": "Following up", "lastContact": "2026-11-25", "lastChannel": "Slack", "nextFollowup": "2026-12-01",
+		"followupNote": "send deck", "replyDismissed": "2026-11-25"}`), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = present(r, "2026-11-26")
+	if str(p.Risk) != "Yes" || str(p.Cadence) != "Weekly" || p.NoteCount != 1 || p.MtmComments != "11/26/26 note" || p.FollowupNote != "send deck" {
+		t.Errorf("a person's own fields were not saved: %+v", p)
+	}
+	// The field is extra_notes in an answer. Its earlier name, notes, still adds a note, and
+	// extra_notes is the one that counts when a request carries both.
+	if _, err := a.updateAccount("1", mustJSON(t, `{"notes": "under the old name"}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.updateAccount("1", mustJSON(t, `{"notes": "dropped", "extra_notes": "under the new name"}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	p = mustAccount(t, a, "1")
+	raw, _ := json.Marshal(p)
+	var got struct {
+		ExtraNotes []struct{ Text string } `json:"extra_notes"`
+		Notes      any                     `json:"notes"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Notes != nil || len(got.ExtraNotes) != 3 || got.ExtraNotes[0].Text != "under the new name" || got.ExtraNotes[1].Text != "under the old name" {
+		t.Errorf("the account's notes: %s", raw)
+	}
+	// The AI writes every field.
+	r, err = a.updateAccount("1", mustJSON(t, `{"details": "new summary", "arr": 200, "accountOwner": "Sam Roe", "slackChannel": "#team-acme"}`), "ai")
+	if err != nil || r.Details != "new summary" || r.Arr != 200 || r.AccountOwner != "Sam Roe" {
+		t.Errorf("the AI's write: %v %+v", err, r)
+	}
 }
 
 func TestOppEditStopsOnANewerSalesforceValue(t *testing.T) {
@@ -758,7 +871,7 @@ func TestExportCarriesEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	want, data := dump(src)
-	for _, part := range []string{`"renewalRepManager":"Kim"`, `"note":"exec call"`, `"extId":"gmail:abc"`, `"name":"Renewals"`, `"csmName":"Pat Lee"`, `"pdArr":42000`} {
+	for _, part := range []string{`"renewalRepManager":"Kim"`, `"note":"exec call"`, `"extId":"gmail:abc"`, `"name":"Renewals"`, `"csmName":"Pat Lee"`} {
 		if !strings.Contains(want, part) {
 			t.Errorf("export lacks %s", part)
 		}

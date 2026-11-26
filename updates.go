@@ -82,6 +82,7 @@ func getMark(q querier, key string) (*updateMark, error) {
 var pushLabels = map[string]string{
 	"riskMostLikely": "Risk, most likely", "riskBest": "Risk, best case", "riskWorst": "Risk, worst case",
 	"renewalStatus": "Renewal status", "csgNotes": "CSG notes",
+	"nextStep": "Next step", "currentStatus": "Current status",
 	"status": "Task status", "comments": "Task comments",
 }
 

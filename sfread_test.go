@@ -231,7 +231,7 @@ func TestSFUpdateAll(t *testing.T) {
 	}
 
 	acme := mustAccount(t, a, "1")
-	if acme.Name != "Acme" || acme.Arr != 120000 || acme.PdArr == nil || *acme.PdArr != 90000 || acme.AccountOwner != "Olive Owner" ||
+	if acme.Name != "Acme" || acme.Arr != 120000 || acme.AccountOwner != "Olive Owner" ||
 		acme.Country != "Chile" || acme.Team != "LATAM" || acme.ActiveSubdomains == nil || *acme.ActiveSubdomains != 2 {
 		t.Errorf("Acme's own fields: %+v", acme)
 	}
@@ -286,7 +286,7 @@ func TestSFUpdateAll(t *testing.T) {
 	// Globex has nothing new in Salesforce: what it had stays, what Salesforce clears is cleared.
 	globex := mustAccount(t, a, "2")
 	if str(globex.LastEmail) != "2026-01-15" || score(globex.Ews) != 44 || globex.Subdomain != "globex" || len(globex.Opportunities) != 0 ||
-		string(globex.Adoption) != "null" || globex.PdArr != nil || globex.SfUpdatedAt == nil {
+		string(globex.Adoption) != "null" || globex.SfUpdatedAt == nil {
 		t.Errorf("Globex = %+v", globex)
 	}
 	if str(globex.LastEngDate) != "2026-08-01" || globex.LastEngType != "Meeting" {
@@ -299,7 +299,7 @@ func TestSFUpdateAll(t *testing.T) {
 		}
 	}
 	notes := strings.Join(res.Notes, "\n")
-	for _, want := range []string{"no Salesforce id: No Link Co", "1 inactive account was left out", "typed in MiniCRM is shown instead of the one in Salesforce: Acme"} {
+	for _, want := range []string{"no Salesforce id: No Link Co", "1 inactive account was left out", "set through the API is shown instead of the one in Salesforce: Acme"} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("notes lack %q:\n%s", want, notes)
 		}
@@ -531,10 +531,14 @@ func TestSFUpdateRoute(t *testing.T) {
 	if status, body := call("GET", "/api", "", ""); status != 200 || !strings.Contains(body, "/api/sf/update") {
 		t.Errorf("GET /api does not list the update: %d", status)
 	}
-	// A request cannot pass itself off as a Salesforce read: it counts as a person's change.
+	// A request cannot pass itself off as a Salesforce read: it counts as a person's change,
+	// and a person cannot change what an update fills in.
 	status, body := call("PATCH", "/api/accounts/1", `{"arr": 111, "renewalManager": "Someone"}`, sourceSF)
-	if status != 200 || !strings.Contains(body, `"manualUpdatedAt"`) || strings.Contains(body, `"sfUpdatedAt"`) || !strings.Contains(body, `"renewalManager":"Someone"`) {
+	if status != 400 || !strings.Contains(body, "arr is filled in by an update and cannot be changed here") {
 		t.Errorf("PATCH with the Salesforce source = %d %s", status, body)
+	}
+	if status, body := call("GET", "/api/accounts/1", "", ""); status != 200 || strings.Contains(body, `"renewalManager":"Someone"`) || strings.Contains(body, `"arr":111,`) {
+		t.Errorf("the refused PATCH left something behind: %d %s", status, body)
 	}
 }
 

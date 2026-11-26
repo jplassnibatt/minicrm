@@ -6,7 +6,9 @@
 // from MiniCRM's API instead of its server.py, and the left menu stays MiniCRM's.
 (() => {
   const B = window.Book, KEY = 'haroldo';
-  const on = page => B.showing(KEY, page);
+  // Main view (main.js) shows this view's My tasks page among its own.
+  const here = () => state.layout === KEY || state.layout === 'main' && state.view === 'tasks';
+  const on = page => here() && state.view === page;
 
   // ---------------------------------------------------------------- shared bits
   const usd = n => (n == null ? '' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(n));
@@ -262,14 +264,18 @@
   // ================================================================ edit panels (opportunity, task)
   // `edit` is what the side panel is editing: { kind: 'opp' | 'task', … }, or null.
   let edit = null;
-  const FIELD_NAMES = { riskMostLikely: 'Renewal Risk – Most Likely', riskBest: 'Renewal Risk – Best Case', riskWorst: 'Renewal Risk – Worst Case', renewalStatus: 'Renewal Status', csgNotes: 'CSG Notes', status: 'Status', comments: 'Comments' };
+  const FIELD_NAMES = { riskMostLikely: 'Renewal Risk – Most Likely', riskBest: 'Renewal Risk – Best Case', riskWorst: 'Renewal Risk – Worst Case', renewalStatus: 'Renewal Status', csgNotes: 'CSG Notes', nextStep: 'Next Step', currentStatus: 'Current Status', status: 'Status', comments: 'Comments' };
   const closeBtn = '<button class="ha-btn" id="drawer-close" type="button" aria-label="Close">✕</button>';
   const panelHead = (kind, title, linksHtml) => `<header class="ha-dhead"><div><div class="ha-sub">${kind}</div><h2>${esc(title)}</h2><div class="ha-links ha-sub">${linksHtml}</div></div>${closeBtn}</header>`;
   const footHtml = () => `<footer class="ha-dfoot"><span class="ha-sub" id="ha-msg"></span>
     <button type="button" class="ha-btn" data-ha="cancel">Cancel</button><button type="button" class="ha-btn primary" id="ha-save" data-ha="save" disabled>${saveLabel()}</button></footer>`;
   // A text box with its "Insert date at top" button, as that page has under CSG notes and comments.
-  const textField = (k, label, value) => `<div class="ha-field" data-k="${k}"><label for="ha-text">${label}</label><textarea id="ha-text" data-hk="${k}">${esc(norm(value))}</textarea>
+  const textField = (k, label, value) => `<div class="ha-field" data-k="${k}"><label for="ha-text-${k}">${label}</label><textarea id="ha-text-${k}" data-hk="${k}">${esc(norm(value))}</textarea>
     <div><button type="button" class="ha-btn" data-ha="stamp" data-v="${k}">Insert date at top</button></div></div>`;
+  // A short text box of the renewal with the day Salesforce last saw it change. That day is
+  // Salesforce's own: it is read back after a save and cannot be typed.
+  const shortField = (k, value, changed) => `<div class="ha-field short" data-k="${k}"><label for="ha-text-${k}">${FIELD_NAMES[k]}</label><textarea id="ha-text-${k}" data-hk="${k}">${esc(norm(value))}</textarea>
+    <div class="ha-sub">${changed ? `Last changed in Salesforce on ${day(changed)}` : 'No change date in Salesforce yet'}</div></div>`;
   function showPanel(html) {
     const d = $('#drawer');
     d.innerHTML = html;
@@ -294,6 +300,8 @@
         <div class="ha-row3">${num('riskMostLikely', FIELD_NAMES.riskMostLikely)}${num('riskBest', FIELD_NAMES.riskBest)}${num('riskWorst', FIELD_NAMES.riskWorst)}</div>
         <div class="ha-sub ha-hint">Use negative values for ARR at risk (e.g. -38888.64), same as in Salesforce.</div>
         <div><label class="ha-field" data-k="renewalStatus"><span>Renewal Status</span><select data-hk="renewalStatus"><option value=""></option>${options.map(s => `<option ${s === o.renewalStatus ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>${listsNote('renewal status')}</div>
+        ${shortField('nextStep', o.nextStep, o.nextStepDate)}
+        ${shortField('currentStatus', o.currentStatus, o.currentStatusDate)}
         ${textField('csgNotes', 'CSG Notes', o.csgNotes)}
       </div>${footHtml()}`);
     checkDirty();
@@ -567,7 +575,8 @@ Rules: only use numbers you actually retrieved or that are in the context above;
     drawDupes();
     const all = filteredTasks(), tasks = sfTasks();
     const chipTask = TF.account ? tasks.find(t => acctKey(t) === TF.account) : null;
-    $('#ha-tab-tasks').textContent = tasksTab(); // a task that was closed is no longer counted
+    const tab = $('#ha-tab-tasks'); // Main view has no tabs
+    if (tab) tab.textContent = tasksTab(); // a task that was closed is no longer counted
     $('#ha-tchip').innerHTML = TF.account ? `<span class="ha-chipx">Account: ${esc(chipTask ? chipTask.accountName : 'account')} <button type="button" class="ha-btn" data-ha="chip-clear" aria-label="Show every account">✕</button></span>` : '';
     const over = all.filter(t => t.due && daysAgo(t.due) > 0).length, wk = all.filter(t => t.due && daysAgo(t.due) <= 0 && daysAgo(t.due) >= -7).length;
     $('#ha-tkpis').innerHTML = kpi('Tasks shown', all.length, `of ${tasks.length} open tasks assigned to me`) + kpi('Overdue', over, 'due date in the past')
@@ -587,7 +596,7 @@ Rules: only use numbers you actually retrieved or that are in the context above;
     prep();
     setChrome();
     const prios = [...new Set(sfTasks().map(t => t.priority).filter(Boolean))], synced = B.data.synced.tasks;
-    $('#content').innerHTML = `<div class="ha">${tabsHtml('tasks')}${listsNote('task status')}
+    $('#content').innerHTML = `<div class="ha">${state.layout === KEY ? tabsHtml('tasks') : ''}${listsNote('task status')}
       <section class="ha-kpis" id="ha-tkpis" aria-label="Task metrics"></section>
       <section class="ha-card ha-panel ha-dup" id="ha-dupes" aria-label="Accounts with multiple active tasks"></section>
       <section class="ha-card ha-filters">
@@ -634,7 +643,7 @@ Rules: only use numbers you actually retrieved or that are in the context above;
 
   // ================================================================ events
   $('#content').addEventListener('click', e => {
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     const th = e.target.closest('th[data-hsort]');
     if (th) { const k = th.dataset.hsort; SORT = { key: k, dir: SORT.key === k ? -SORT.dir : 1 }; return drawAccounts(); }
     const el = e.target.closest('[data-ha]');
@@ -658,13 +667,13 @@ Rules: only use numbers you actually retrieved or that are in the context above;
     }
   });
   $('#content').addEventListener('input', e => {
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     const t = e.target;
     if (t.dataset.hf) { F[t.dataset.hf] = t.value; SHOWN = 100; drawAccounts(); }
     if (t.dataset.htf === 'q') { TF.q = t.value; drawTasks(); }
   });
   $('#content').addEventListener('change', e => {
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     const t = e.target;
     if (t.id === 'ha-dup-only') { DUP.onlyFlagged = t.checked; drawDupes(); }
     if (t.id === 'ha-dup-sort') { DUP.sort = t.value; drawDupes(); }
@@ -712,7 +721,7 @@ Rules: only use numbers you actually retrieved or that are in the context above;
     if (e.target.closest('#ha-src-reset')) saveSources('');
   });
   $('#page-actions').addEventListener('click', e => {
-    if (state.layout !== KEY) return;
+    if (!here()) return;
     const el = e.target.closest('[data-ha]');
     if (!el) return;
     if (el.dataset.ha === 'csv') exportCsv();

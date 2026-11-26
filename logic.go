@@ -135,7 +135,7 @@ type row struct {
 
 	// Added for the Hernan and Haroldo views (see addedColumns in store.go).
 	SfID             string   // Salesforce Account Id; taken from AccountLink when not given
-	PdArr            *float64 // Account.PD_ARR_del__c (Arr is Account.Total_ARR__c)
+	PdArr            *float64 // no longer used: the pd_arr column of older databases. Arr (Account.Total_ARR__c) is the only ARR
 	Country          string
 	Team             string
 	ActiveSubdomains *int64
@@ -209,7 +209,7 @@ type Account struct {
 	Details            string         `json:"details"`
 	MtmComments        string         `json:"mtmComments"`
 	MtmSync            *mtmSyncResult `json:"mtmSync,omitempty"` // only on a PATCH that changed MtmComments
-	Notes              []noteItem     `json:"notes"`             // every note, newest first
+	Notes              []noteItem     `json:"extra_notes"`       // every note, newest first
 	NotesUpdatedAt     *string        `json:"notesUpdatedAt"`
 	NoteCount          int            `json:"noteCount"`
 	Contract           contractInfo   `json:"contract"`
@@ -223,7 +223,6 @@ type Account struct {
 	SfPushedWhat       string         `json:"sfPushedWhat,omitempty"` // which fields that was
 
 	SfID             string          `json:"sfId"`
-	PdArr            *float64        `json:"pdArr"`
 	Country          string          `json:"country"`
 	Team             string          `json:"team"`
 	ActiveSubdomains *int64          `json:"activeSubdomains"`
@@ -319,7 +318,7 @@ func present(r row, asOf string) Account {
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		AiUpdatedAt: r.AiUpdatedAt, ManualUpdatedAt: r.ManualUpdatedAt, SfUpdatedAt: r.SfUpdatedAt,
 		SfPushedAt: r.SfPushedAt, SfPushedWhat: r.SfPushedWhat,
-		SfID: r.SfID, PdArr: r.PdArr, Country: r.Country, Team: r.Team, ActiveSubdomains: r.ActiveSubdomains, Subdomain: r.Subdomain,
+		SfID: r.SfID, Country: r.Country, Team: r.Team, ActiveSubdomains: r.ActiveSubdomains, Subdomain: r.Subdomain,
 		EwsM1: r.EwsM1, EwsM3: r.EwsM3, EwsM6: r.EwsM6, EwsAsOf: r.EwsAsOf,
 		LastGongMine: r.LastGongMine, LastEngDate: r.LastEngDate, LastEngType: r.LastEngType, LastEngSubject: r.LastEngSubject,
 		ContactStatus: r.ContactStatus, LastContact: r.LastContact, LastChannel: r.LastChannel,

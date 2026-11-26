@@ -78,7 +78,7 @@ func TestLastUpdatesFromTheAI(t *testing.T) {
 		}
 	}
 	// A person's change is no update.
-	if _, err := a.updateAccount("1", mustJSON(t, `{"arr": 150}`), ""); err != nil {
+	if _, err := a.updateAccount("1", mustJSON(t, `{"risk": "Yes"}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	if u := mustUpdates(t, a); u.FromAI.Book != nil || u.FromAI.One != nil {
@@ -242,14 +242,24 @@ func TestLastUpdatesKeptInMiniCRM(t *testing.T) {
 	if u := mustUpdates(t, a); u.InMiniCRM != nil {
 		t.Fatalf("the AI's write counted as a change by hand: %+v", u.InMiniCRM)
 	}
-	// A person changes a renewal value of the account: it stays here, and the book says so.
-	if _, err := a.updateAccount("1", mustJSON(t, `{"arr": 7000}`), ""); err != nil {
+	// A person cannot change a renewal value of the account itself, and their own tracking is
+	// not a renewal value.
+	_, err := a.updateAccount("1", mustJSON(t, `{"arr": 7000}`), "")
+	wantErr(t, err, 400, "arr is filled in by an update")
+	if _, err := a.updateAccount("1", mustJSON(t, `{"risk": "Yes"}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	if u := mustUpdates(t, a); u.InMiniCRM != nil {
+		t.Fatalf("a refused change or a risk flag counted as a change by hand: %+v", u.InMiniCRM)
+	}
+	// A person records a contract outcome: it stays here, and the book says so.
+	if _, err := a.setContract("1", mustJSON(t, `{"outcome": "Renewed", "newArr": 7000}`), ""); err != nil {
 		t.Fatal(err)
 	}
 	p := mustAccount(t, a, "1")
 	u := mustUpdates(t, a)
 	if m := u.InMiniCRM; p.ManualUpdatedAt == nil || p.SfPushedAt != nil || m == nil || m.At != *p.ManualUpdatedAt || m.AccountID != 1 || m.Account != "Acme" || u.ToSalesforce != nil {
-		t.Fatalf("after a value typed here: account %s / %s, book %+v / %+v", str(p.ManualUpdatedAt), str(p.SfPushedAt), u.InMiniCRM, u.ToSalesforce)
+		t.Fatalf("after a contract outcome recorded here: account %s / %s, book %+v / %+v", str(p.ManualUpdatedAt), str(p.SfPushedAt), u.InMiniCRM, u.ToSalesforce)
 	}
 	typed := *p.ManualUpdatedAt
 

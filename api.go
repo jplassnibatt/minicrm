@@ -289,7 +289,8 @@ func vNotes(v any, k string) (any, error) {
 // account fetched with GET can be sent back unchanged; unknown names are still rejected.
 var readOnlyFields = []string{"id", "days", "bucketId", "bucketName", "termType", "fiscalQuarter", "status",
 	"inactiveReason", "inactiveRule", "inactiveSince", "lastEmailDaysAgo", "lastGongDaysAgo", "notesUpdatedAt", "noteCount",
-	"contract", "source", "createdAt", "updatedAt", "contacts"}
+	"contract", "source", "createdAt", "updatedAt", "contacts",
+	"pdArr"} // pdArr was a second ARR; "arr" is the only one now, and older files and scripts may still send it
 
 // The CSM's own tracking of an account (the Hernan view). Never sent to Salesforce.
 var (
@@ -350,7 +351,7 @@ var fields = map[string]fieldDef{
 	"lastGong":  {"last_gong", vDate},
 	"risk":      {"risk", vOneOf([]string{"Yes", "No"})},
 	"cadence":   {"cadence", vOneOf(cadenceOptions)},
-	"notes":     {"notes", vNotes},
+	notesField:  {"notes", vNotes},
 	"details":   {"details", vText(20000)},
 	// Same limit as the Salesforce field (32,768) so a later sync cannot truncate it.
 	"mtmComments": {"mtm_comments", vText(32768)},
@@ -364,7 +365,6 @@ var fields = map[string]fieldDef{
 
 	// Added for the Hernan and Haroldo views.
 	"sfId":             {"sf_id", vSfID},
-	"pdArr":            {"pd_arr", vMoney(true)},
 	"country":          {"country", vText(200)},
 	"team":             {"team", vText(200)},
 	"activeSubdomains": {"active_subdomains", vCount},
@@ -385,12 +385,12 @@ var fields = map[string]fieldDef{
 	"replyDismissed":   {"reply_dismissed", vDate},
 	"adoption":         {"adoption", vGroup(adoptionKeys)},
 	"engagement":       {"engagement", vGroup(engagementKeys)},
-	// The account's open renewals. Like "notes", they are rows of their own (see opps.go).
+	// The account's open renewals. Like "extra_notes", they are rows of their own (see opps.go).
 	"opportunities": {"opportunities", vOpps},
 }
 
 // rowFields are stored outside the accounts table, so they never appear in its INSERT or UPDATE.
-var rowFields = []string{"notes", "opportunities"}
+var rowFields = []string{notesField, "opportunities"}
 
 var (
 	// sourceHeader is the header AI sends on its API writes so MiniCRM can
@@ -404,9 +404,21 @@ var (
 	sourceSF = "salesforce"
 
 	// renewalFields are API field names whose change by a non-AI source counts as
-	// a manual renewal-field change.
+	// a manual renewal-field change. A person can no longer change them on an existing
+	// account (see personFields); this still applies to an account created without the
+	// AI's source header and to a contract outcome.
 	renewalFields = map[string]bool{
 		"arr": true, "termEnd": true, "autorenew": true, "renewalStatus": true, "contract": true,
+	}
+
+	// personFields are the account fields a person may change here (PATCH /api/accounts/:id
+	// without the AI's source header): their own tracking, which has no other source, and the
+	// MTM comments, which go on to Salesforce. Every other field is filled in by an update,
+	// from Salesforce or by the AI, and a person's change to it is refused.
+	personFields = map[string]bool{
+		"risk": true, "cadence": true, notesField: true, "mtmComments": true,
+		"contactStatus": true, "lastContact": true, "lastChannel": true,
+		"nextFollowup": true, "followupNote": true, "replyDismissed": true,
 	}
 
 	allFields = func() []string {
@@ -437,12 +449,40 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// notesField is the account field that carries its notes: text or a list that adds notes in
+// a request, the list of every note in an answer. It was called "notes" before; a request or
+// an export file that still uses that name is read as before.
+const (
+	notesField       = "extra_notes"
+	legacyNotesField = "notes"
+)
+
+// withExtraNotes returns obj with a "notes" field renamed to "extra_notes". When both are
+// sent, "extra_notes" is the one that counts. obj itself is left as it is.
+func withExtraNotes(obj map[string]any) map[string]any {
+	old, ok := obj[legacyNotesField]
+	if !ok {
+		return obj
+	}
+	out := make(map[string]any, len(obj))
+	for k, v := range obj {
+		if k != legacyNotesField {
+			out[k] = v
+		}
+	}
+	if _, has := out[notesField]; !has {
+		out[notesField] = old
+	}
+	return out
+}
+
 // validateFields checks a JSON object against the allowed fields; the result is sorted by key.
 func validateFields(body any, allowed []string) ([]fieldVal, error) {
 	obj, ok := body.(map[string]any)
 	if !ok {
 		return nil, bad("Request body must be a JSON object")
 	}
+	obj = withExtraNotes(obj)
 	keys := make([]string, 0, len(obj))
 	for k := range obj {
 		keys = append(keys, k)
@@ -552,8 +592,6 @@ func (r row) col(c string) any {
 		return r.RenewalManager
 	case "sf_id":
 		return r.SfID
-	case "pd_arr":
-		return ptrNum(r.PdArr)
 	case "country":
 		return r.Country
 	case "team":
@@ -689,7 +727,7 @@ func (a *App) createAccount(body any, source string) (row, error) {
 		if err := logActivity(tx, out.ID, out.Name, "created", nil, out.Name); err != nil {
 			return err
 		}
-		if n := findField(f, "notes"); n != nil {
+		if n := findField(f, notesField); n != nil {
 			if err := addNotes(tx, out, n.value.([]newNote)); err != nil {
 				return err
 			}
@@ -711,6 +749,7 @@ func (a *App) updateAccount(id string, body any, source string) (row, error) {
 		return row{}, err
 	}
 	fromSF := source == sourceSF
+	ai := isAISource(source)
 	if fromSF {
 		// Like an import: the renewal manager read from Salesforce is the source value, not a
 		// name typed here.
@@ -733,14 +772,28 @@ func (a *App) updateAccount(id string, body any, source string) (row, error) {
 		hasOpps := false
 		for _, fv := range f {
 			switch {
-			case fv.key == "notes": // appends notes; never overwrites earlier ones
+			case fv.key == notesField || fv.key == "opportunities":
+			case !sameValue(cur.col(fv.col), fv.value):
+				changes = append(changes, fv)
+			}
+		}
+		// A person changes only what is theirs. Checked before anything is written, so a
+		// refused request leaves no note behind.
+		if !ai && !fromSF {
+			for _, fv := range f {
+				if fv.key == "opportunities" || !personFields[fv.key] && findField(changes, fv.key) != nil {
+					return bad("%s is filled in by an update and cannot be changed here", fv.key)
+				}
+			}
+		}
+		for _, fv := range f {
+			switch fv.key {
+			case notesField: // appends notes; never overwrites earlier ones
 				if err := addNotes(tx, cur, fv.value.([]newNote)); err != nil {
 					return err
 				}
-			case fv.key == "opportunities":
+			case "opportunities":
 				opps, hasOpps = fv.value.([]oppInput), true
-			case !sameValue(cur.col(fv.col), fv.value):
-				changes = append(changes, fv)
 			}
 		}
 		if n := findField(changes, "name"); n != nil {
@@ -752,7 +805,6 @@ func (a *App) updateAccount(id string, body any, source string) (row, error) {
 		}
 		if len(changes) > 0 {
 			ts := nowISO()
-			ai := isAISource(source)
 			var sets []string
 			var vals []any
 			for _, c := range changes {
@@ -761,9 +813,6 @@ func (a *App) updateAccount(id string, body any, source string) (row, error) {
 			}
 			if ai {
 				sets = append(sets, "ai_updated_at = ?")
-				vals = append(vals, ts)
-			} else if !fromSF && hasRenewalFields(changes) {
-				sets = append(sets, "manual_updated_at = ?")
 				vals = append(vals, ts)
 			}
 			// First edit of the MTM comments: what was there before is what Salesforce already has.
@@ -927,6 +976,7 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 		if !ok {
 			return res, bad("accounts[%d] must be an object", i)
 		}
+		acct = withExtraNotes(acct) // a file exported before the field was renamed
 		picked := map[string]any{}
 		for _, k := range allowed {
 			if v, ok := acct[k]; ok {
@@ -1114,7 +1164,7 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 			}
 			// Notes are newest first in the file; add the ones this account does not have yet,
 			// oldest first, keeping their original time when the file gives one.
-			if nf := findField(f, "notes"); nf != nil {
+			if nf := findField(f, notesField); nf != nil {
 				notes := nf.value.([]newNote)
 				for i := len(notes) - 1; i >= 0; i-- {
 					created := notes[i].CreatedAt
@@ -1231,8 +1281,8 @@ func (a *App) exportData() (map[string]any, error) {
 			"slackChannel": r.SlackChannel, "renewalStatus": r.RenewalStatus, "ews": p.Ews,
 			"renewalManager": p.RenewalManager, "renewalManagerLink": r.RenewalManagerLink,
 			"lastEmail": r.LastEmail, "lastGong": r.LastGong, "risk": r.Risk, "cadence": r.Cadence,
-			"details": r.Details, "mtmComments": r.MtmComments, "notes": notes, "contract": p.Contract,
-			"sfId": r.SfID, "pdArr": r.PdArr, "country": r.Country, "team": r.Team, "activeSubdomains": r.ActiveSubdomains,
+			"details": r.Details, "mtmComments": r.MtmComments, notesField: notes, "contract": p.Contract,
+			"sfId": r.SfID, "country": r.Country, "team": r.Team, "activeSubdomains": r.ActiveSubdomains,
 			"subdomain": r.Subdomain, "ewsM1": r.EwsM1, "ewsM3": r.EwsM3, "ewsM6": r.EwsM6, "ewsAsOf": r.EwsAsOf,
 			"lastGongMine": r.LastGongMine, "lastEngDate": r.LastEngDate, "lastEngType": r.LastEngType, "lastEngSubject": r.LastEngSubject,
 			"contactStatus": r.ContactStatus, "lastContact": r.LastContact, "lastChannel": r.LastChannel,
@@ -1303,6 +1353,7 @@ func filterAccounts(items []Account, q url.Values) ([]Account, error) {
 		}
 		wantBuckets[id] = true
 	}
+	ids := csvParam(q.Get("id"), strings.TrimSpace)
 	owners := csvParam(q.Get("accountOwner"), lc)
 	managers := csvParam(q.Get("renewalManager"), lc)
 	quarters := csvParam(q.Get("fiscalQuarter"), lc)
@@ -1331,6 +1382,7 @@ func filterAccounts(items []Account, q url.Values) ([]Account, error) {
 		switch {
 		case status != "all" && lc(a.Status) != status,
 			len(wantBuckets) > 0 && !wantBuckets[a.BucketID],
+			len(ids) > 0 && !contains(ids, strconv.FormatInt(a.ID, 10)),
 			len(owners) > 0 && !contains(owners, lc(a.AccountOwner)),
 			len(managers) > 0 && !contains(managers, lc(a.RenewalManager)),
 			len(quarters) > 0 && !contains(quarters, lc(fq)),
@@ -1632,7 +1684,7 @@ var endpoints = [][3]string{
 	{"GET", "/api/accounts", "List accounts — filter, sort, paginate"},
 	{"POST", "/api/accounts", "Create an account; \"name\" is required and may be \"[Name](https://…)\" to set accountLink too"},
 	{"GET", "/api/accounts/:id", "Get one account, including all of its notes"},
-	{"PATCH", "/api/accounts/:id", "Update account fields (risk, cadence, details, mtmComments, names and their links, slackChannel, arr, termEnd, ews as a number, …); \"notes\" adds a note; \"opportunities\" replaces the account's list of open renewals"},
+	{"PATCH", "/api/accounts/:id", "Update account fields. A person may change risk, cadence, mtmComments and the contact tracking, and \"extra_notes\" adds a note. Every other field (names and their links, slackChannel, details, arr, termEnd, ews, \"opportunities\", …) is filled in by an update and needs the header X-MiniCRM-Source: ai"},
 	{"DELETE", "/api/accounts/:id", "Delete an account"},
 	{"PUT", "/api/accounts/:id/contract", "Record a contract outcome: Renewed / Churned / New CSM / null to clear"},
 	{"GET", "/api/accounts/:id/activity", "Change history for one account"},
@@ -1655,7 +1707,7 @@ var endpoints = [][3]string{
 	{"DELETE", "/api/keys/:id", "Revoke an API key"},
 	{"POST", "/api/accounts/:id/contacts", "Add an entry to the account's contact log: { \"date\", \"channel\", \"status\", \"note\" }"},
 	{"DELETE", "/api/accounts/:id/contacts/:contactId", "Delete one contact log entry"},
-	{"PATCH", "/api/opportunities/:id", "Change an open renewal. A person may edit riskMostLikely, riskBest, riskWorst, renewalStatus and csgNotes; they are written to Salesforce first (sf CLI). ?force=1 overwrites a newer Salesforce value"},
+	{"PATCH", "/api/opportunities/:id", "Change an open renewal. A person may edit riskMostLikely, riskBest, riskWorst, renewalStatus, csgNotes, nextStep and currentStatus; they are written to Salesforce first (sf CLI). ?force=1 overwrites a newer Salesforce value"},
 	{"GET", "/api/tasks", "Every task: Salesforce tasks, the CSM's own, candidates and discarded ones"},
 	{"POST", "/api/tasks", "Add a task: \"title\" is required; kind, source, due, accountId or accountName are optional"},
 	{"POST", "/api/tasks/import", "Upsert tasks by extId: { \"tasks\": [...], \"replaceSalesforce\": true } also removes Salesforce tasks that are not in the list"},

@@ -27,7 +27,7 @@ type savedView struct {
 const maxViewConfig = 50000
 
 // builtInViews are the views that ship with the app; a saved view cannot take their names.
-var builtInViews = []string{"Felipe", "Hernan", "Haroldo"}
+var builtInViews = []string{"Main", "Felipe", "Hernan", "Haroldo"}
 
 func listViews(q querier) ([]savedView, error) {
 	rows, err := q.Query("SELECT id, name, config, created_at, updated_at FROM views ORDER BY name COLLATE NOCASE, id")

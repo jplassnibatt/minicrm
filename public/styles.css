@@ -583,6 +583,7 @@ html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead)::backdrop { backgroun
 .ha-field > span, .ha-field > label { color: var(--ha-muted); font-size: 12px; }
 .ha-field input, .ha-field select, .ha-field textarea { width: 100%; padding: 7px 9px; border: 1px solid var(--ha-line); border-radius: 8px; background: var(--ha-card); }
 .ha-field textarea { min-height: 230px; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; resize: vertical; }
+.ha-field.short textarea { min-height: 64px; }
 .ha-field.changed input, .ha-field.changed select, .ha-field.changed textarea { border-color: var(--ha-accent); box-shadow: 0 0 0 1px var(--ha-accent); }
 .ha-row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .ha-hint { margin-top: -6px; }
@@ -701,7 +702,10 @@ html[data-layout="hernan"] {
   dialog.modal::backdrop, dialog#drawer::backdrop { background: rgba(15,26,20,.45); }
   .modal-head h2 { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
   .panel { overflow: hidden; }
-
+}
+/* What hernan.js draws. Main view shows this view's Today page, so these rules apply there
+   too, with the colours Main view gives their names (see Main view below). */
+html:is([data-layout="hernan"], [data-layout="main"]) {
   /* ---- the pages (inside .hn), the account box (.hn-acct), Settings and the radar box (.hn-radar) ---- */
   :is(.hn, .hn-acct, .hn-settings, .hn-radar) :is(input:not([type="checkbox"]), select, textarea) { width: auto; padding: 9px 12px; border: 1px solid var(--border2); border-radius: 9px; background: var(--bg2); color: var(--text); font-size: 13.5px; }
   :is(.hn, .hn-acct, .hn-settings, .hn-radar) :is(input, select, textarea):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
@@ -1052,6 +1056,26 @@ html[data-layout="hernan"][data-theme="dark"] :is(dialog.modal, dialog#drawer)::
   }
 }
 @media (prefers-reduced-motion: reduce) { html[data-layout="hernan"] * { transition: none !important; } }
+
+/* ---------------------------------------------------------------- Main view
+   Felipe's pages with Hernan's Today page and Haroldo's My tasks page (main.js). The look is
+   Felipe's: the colour names those two pages are written with stand for MiniCRM's own colours
+   here, so they follow light and dark with the rest. The shell, the buttons and the panels
+   keep the default rules. */
+html[data-layout="main"] {
+  --bg2: var(--surface); --bg3: var(--surface-2); --border2: var(--border-strong); --text2: var(--muted); --text3: var(--faint);
+  --accent2: var(--accent); --on-accent: #fff; --hn-shadow: rgba(16,24,40,.18);
+  --t-red: var(--red); --t-green: var(--accent-text); --t-purple: var(--purple); --t-blue: var(--blue); --t-amber: var(--amber); --t-redstrong: var(--red);
+  --ews-red: var(--red); --ews-orange: var(--orange); --ews-yellow: var(--amber); --ews-green: var(--accent-text);
+  --ha-bg: var(--bg); --ha-card: var(--surface); --ha-ink: var(--text); --ha-muted: var(--muted); --ha-line: var(--border); --ha-accent: var(--accent); --ha-accent-ink: #fff;
+  --ha-hover: var(--surface-2); --ha-bar: color-mix(in srgb, var(--accent) 40%, var(--surface)); --ha-bar-now: var(--accent); --ha-danger: var(--red); --ha-focus: var(--blue);
+  --ha-red: var(--red); --ha-yellow: var(--amber); --ha-green: var(--accent); --ha-purple: var(--purple); --ha-grey: var(--faint);
+}
+html[data-layout="main"] .hn .panel { overflow: hidden; }
+html[data-layout="main"] .btn.ghost { background: transparent; color: var(--muted); }
+/* The chart of ARR by fiscal quarter above Main view's account tables (app.js); its bars are Haroldo's. */
+.fq-panel { margin-bottom: 18px; padding: 12px 14px; }
+.fq-panel h2 { margin: 0 0 8px; color: var(--muted); font-size: 13px; font-weight: 600; }
 
 /* View builder (builder.js): a saved view's page, and the settings panel that makes one */
 #vb-kpis:empty, #vb-note:empty { display: none; }

@@ -68,7 +68,7 @@ A new MiniCRM is empty: no accounts and no buckets of your own.
 
 ## Finding your way around
 
-The **View** list at the top of the left menu chooses the view; the pages of that view are listed under it. Every view ends with the same two pages, **Activity** and **API**. This section and the next two describe **Felipe view**, the one MiniCRM opens with; the others are under [Views](#views).
+The **View** list at the top of the left menu chooses the view; the pages of that view are listed under it. Every view ends with the same two pages, **Activity** and **API**. The first time, MiniCRM opens with **Main view**; after that it opens with the view you used last. This section and the next two describe **Felipe view**, whose pages Main view shows too; every view is under [Views](#views).
 
 In Felipe view the menu has six pages:
 
@@ -104,29 +104,35 @@ Click an account to open its panel. It has four parts.
 
 Shows ARR, term end, AutoRenew, renewal status, account owner, renewal manager, Slack channel, EWS, last email and last Gong. Names shown in green with an underline are links: the account name opens Salesforce, people open Slack.
 
-Click **Edit** to change them. Each box saves as soon as you click out of it; click **Done** when you finish. Three boxes take a link along with the text:
+These values cannot be edited here. They are filled in by an update: **Update data** reads them from Salesforce, and your AI assistant writes the rest (see [Updating your data](#updating-your-data)). When one is wrong, correct it at its source and update again.
 
-| Box | What to type or paste |
-| --- | --- |
-| **Account name** | `[Acme](https://…the Salesforce address…)` |
-| **Slack channel** | `[#team-acme](https://…the channel address…)` |
-| **Account Owner**, **Renewal manager** | The name in one box, the person's Slack address in the box next to it |
+### What you can edit
 
-That `[text](address)` form is how you write a link: the text people see goes in square brackets, the address in round brackets. The easy way is to copy a link in Slack or Salesforce and paste it. MiniCRM fills in that form for you.
+| What | Where | Where it is kept |
+| --- | --- | --- |
+| Risk flag, cadence, notes | The account panel | MiniCRM only |
+| Contact status, last contact, channel, follow-up date and task | Hernan view | MiniCRM only |
+| Contract outcome (Renewed, Churned, New CSM) | The account panel, **Update Contract Info** | MiniCRM only |
+| MTM comments | The account panel | MiniCRM, and Salesforce |
+| A renewal's risk amounts, renewal status, CSG notes, next step and current status | Haroldo view, **Edit** | Salesforce first, then MiniCRM |
+| A Salesforce task's status and comments | Haroldo view, **My tasks** | Salesforce first, then MiniCRM |
+| Suggested tasks (accept, discard) and your own tasks | Hernan view, **Tasks** | MiniCRM only |
+
+Everything else is filled in by an update and is read-only on every page: the account's name, links, owner, renewal manager, ARR, term end, AutoRenew, renewal status, Slack channel, details, EWS, the dates of the last email and call, plan and usage, the other fields of a renewal and of a Salesforce task, meetings, calls and the messages waiting for your reply. The API applies the same rule to a request that does not come from the AI (see [Calling the API](#calling-the-api)).
 
 ### Tracking
 
 - **Current risk:** At risk, Not at risk, or Not set.
 - **Cadence:** how often you meet the account.
-- **Details:** one free-text box for standing information about the account. Web addresses in it become clickable. Click **Edit** to change it. Saving replaces the previous text.
+- **Details:** standing information about the account, written by your AI assistant when it updates the account. Web addresses in it become clickable. It cannot be edited here.
 
-Use Notes for "what happened today" and Details for "what is always true about this account".
+Use Extra Notes for what you want to write down yourself. Details is the AI's summary of the account.
 
 - **MTM comments:** shown on month-to-month accounts (no term end), and on any account that already has some. One free-text box for why an ARR adjustment is expected, for which subdomain, with links to renewal opportunities. Start each new entry on its own line with the date. It saves when you leave the box and is included in Export data. If the Salesforce CLI (`sf`) is installed and logged in, a new entry you add at the top or at the end is also added to the Salesforce Account Summary's MTM Comments (see [Sending MTM comments to Salesforce](#sending-mtm-comments-to-salesforce)).
 
-### Notes
+### Extra Notes
 
-Write a note and click **Add note**. Each note is saved with its date and time, and you can keep as many as you like. **Delete** removes one. Notes never overwrite each other.
+These notes live in MiniCRM only: they are never sent to Salesforce, and no update changes them. Write a note and click **Add note**. Each note is saved with its date and time, and you can keep as many as you like. **Delete** removes one. Notes never overwrite each other.
 
 ### Sync and change tracking
 
@@ -140,8 +146,8 @@ An account's data changes in four ways, and MiniCRM shows each with a label that
 | --- | --- | --- | --- |
 | **Update data** | Salesforce → MiniCRM | MiniCRM read the account from Salesforce itself (the **Update from Salesforce** button). No AI | `sfUpdatedAt` |
 | **AI** | Salesforce → MiniCRM | Your AI assistant wrote what it read in Salesforce, Snowflake and Slack (API calls with header `X-MiniCRM-Source: ai`; the older value `claude-code` still works) | `aiUpdatedAt` |
-| **Human** | MiniCRM → Salesforce | A change you saved here was written to Salesforce: a renewal's risk amounts, status or CSG notes, a task's status or comments, or MTM comments. The fields are named under the date | `sfPushedAt`, `sfPushedWhat` |
-| **Human** | MiniCRM only | You changed a renewal value here and it was not sent to Salesforce: ARR, term end, AutoRenew or renewal status in the account details, or a contract outcome under **Update Contract Info** | `manualUpdatedAt` |
+| **Human** | MiniCRM → Salesforce | A change you saved here was written to Salesforce: a renewal's risk amounts, status, CSG notes, next step or current status, a task's status or comments, or MTM comments. The fields are named under the date | `sfPushedAt`, `sfPushedWhat` |
+| **Human** | MiniCRM only | You recorded a contract outcome under **Update Contract Info**. It was not sent to Salesforce | `manualUpdatedAt` |
 
 You see them in three places:
 
@@ -157,7 +163,7 @@ Things to know:
 - An update of the whole book is recorded when you run one with **Update from Salesforce**, or when the AI imports more than one account in one call. Until one of those has run, the line says "whole book: none recorded" and shows the account that was updated last.
 - **Update data** at the top of the account panel updates that one account.
 
-`manualUpdatedAt` is set whenever a person changes a renewal value (ARR, term end, AutoRenew, renewal status, contract outcome), whether or not the change also went to Salesforce. Neither kind of update from Salesforce sets it. When an account has both this date and the AI's, a line under the four dates says which came later, how long ago that was, and how long after the other one — for example "Changed by hand 6 days ago, 1 h 51 min after the AI's last update" or "Updated by the AI yesterday, 3 days after the last change by hand". The older of the two is shown in red: the newer one may have replaced its values. The **Activity** page lists exactly what changed.
+`manualUpdatedAt` is set whenever a person changes a renewal value: a contract outcome recorded here, or a renewal status changed in Haroldo view, which also goes to Salesforce. Neither kind of update from Salesforce sets it. When an account has both this date and the AI's, a line under the four dates says which came later, how long ago that was, and how long after the other one — for example "Changed by hand 6 days ago, 1 h 51 min after the AI's last update" or "Updated by the AI yesterday, 3 days after the last change by hand". The older of the two is shown in red: the newer one may have replaced its values. The **Activity** page lists exactly what changed.
 
 #### Update Contract Info (manual fallback)
 
@@ -181,10 +187,11 @@ curl -X PATCH http://127.0.0.1:4300/api/accounts/1 \
   -H "X-MiniCRM-Source: ai" \
   -d '{"arr": 7000, "termEnd": "2031-01-31", "autorenew": true}'
 
-# Manual change to a renewal field: stamps manualUpdatedAt
+# Without the header it is a person's change: only your own tracking is accepted.
+# A field an update fills in, such as arr, is refused with a 400.
 curl -X PATCH http://127.0.0.1:4300/api/accounts/1 \
   -H "Content-Type: application/json" \
-  -d '{"arr": 7500}'
+  -d '{"risk": "Yes", "cadence": "Weekly"}'
 
 # Record a contract outcome: stamps manualUpdatedAt (unless X-MiniCRM-Source: ai is sent)
 curl -X PUT http://127.0.0.1:4300/api/accounts/1/contract \
@@ -224,6 +231,7 @@ A view is a set of pages over the same accounts. Switching views changes nothing
 
 | View | What it is for |
 | --- | --- |
+| **Main view** | Felipe view with the Today page of Hernan view, the My tasks page of Haroldo view, and a chart of ARR by fiscal quarter above the Book of business table |
 | **Felipe view** | Buckets by priority, the whole book, notes and contract updates. It is the one described in the sections above |
 | **Haroldo view** | One table of your accounts with their open renewal, and a board of your Salesforce tasks. You can edit the renewal and the tasks, and the edits are saved to Salesforce |
 | **Hernan view** | A daily work list: what needs you today, an overview of the book, month-to-month accounts to convert, and your tasks |
@@ -231,11 +239,23 @@ A view is a set of pages over the same accounts. Switching views changes nothing
 
 Much of what Haroldo view and Hernan view show (open renewals, Salesforce tasks, meetings, usage, EWS history) is loaded when you update the data: most of it straight from Salesforce, the rest by your AI assistant (see [Updating your data](#updating-your-data)). Until the first update those parts are empty.
 
+### Main view
+
+Main view has the look of Felipe view, and its menu has six pages: **Today**, **Book of business**, **Buckets**, **No autorenew**, **My tasks** and **Notes log**.
+
+- **Buckets**, **Book of business**, **No autorenew** and **Notes log** are the pages of Felipe view.
+- Above the table of **Book of business** is the chart **ARR by renewal fiscal quarter**: one bar per quarter, by the term end of the accounts, with the ARR and the number of accounts. Clicking a bar sets the table's **Fiscal quarter** filter, and clicking it again takes the filter off. The bars follow the other filters and the search, so a bar counts the accounts the table lists once you click it. The darker bar is the current quarter.
+- The filters of **Buckets** have one more list, **Radar**, with the radar criteria of [Hernan view](#hernan-view): **On radar** keeps the accounts of the selected bucket that meet any criterion, and each of the other choices keeps the ones that meet that criterion. The criteria and their values are the ones set under **Radar criteria** in Hernan view's Settings. Accounts with no ARR are never on radar. The numbers on the bucket cards do not follow this filter.
+- **Today** is the page of [Hernan view](#hernan-view), with its buttons to log a contact or move a follow-up. Clicking an account opens the account panel of Felipe view, not Hernan's box. **See every account on radar** opens the Accounts page of Hernan view.
+- **My tasks** is the page of [Haroldo view](#haroldo-view): the board of your open Salesforce tasks, where a change of status or comments is saved to Salesforce.
+
+Today counts and orders accounts the way Hernan view does, so its numbers can differ from the Buckets page (see [Hernan view](#hernan-view)). The numbers next to **Today** and **My tasks** in the menu appear once one of those two pages has been opened.
+
 ### Haroldo view
 
 - **My accounts** has one row per account with its open renewal: ARR, EWS and its trend, last engagement, open tasks, renewal date, fiscal quarter, term type, AutoRenew, renewal status and worst-case risk. The cards and the two charts above the table follow the filters, and clicking a quarter or a status filters the table. **Export CSV** saves the rows that match the filters.
 - The account's name opens the account in Salesforce. **Record**, at the end of the row, opens the account's record in MiniCRM, the same panel as in Felipe view.
-- **Edit** on a row opens the renewal's three risk amounts, renewal status and CSG notes. Saving writes them to Salesforce (see [Saving to Salesforce](#saving-to-salesforce)). **Insert date at top** starts a new dated entry in the notes.
+- **Edit** on a row opens the renewal's three risk amounts, renewal status, next step, current status and CSG notes. Saving writes them to Salesforce (see [Saving to Salesforce](#saving-to-salesforce)). **Insert date at top** starts a new dated entry in the notes. Under the next step and the current status is the day Salesforce last saw each one change; you cannot set it, and it is read again from Salesforce after you save.
 - **Health check** on a row builds a request to copy into an AI chat that has your Snowflake and Salesforce connectors. The first time, open **What the AI is told to read** in that window and name the tables your team uses for the health score. That text is kept with your data, not in the program.
 - **My tasks** shows your open Salesforce tasks as a board, one column per status. Changing a status, or editing the comments, writes to Salesforce. It also lists accounts that have several active tasks and marks the ones that look like duplicates.
 
@@ -256,7 +276,7 @@ The page area of this view looks like the dashboard it comes from: the same head
 - **Tasks** holds your own tasks and the ones the AI proposed, which you accept or discard.
 - **Guide** explains every rule, flag and number of this view. Start there.
 
-This view counts ARR and buckets its own way, so its numbers differ from Felipe view: it uses the account's product ARR when an update loaded one, and it leaves out active accounts with no ARR.
+This view uses the same ARR as the other views, but it has its own buckets and it leaves out active accounts with no ARR, so its totals can differ from Felipe view.
 
 Clicking an account opens a box in the middle of the page with its figures and your contact tracking. **Full record** in that box opens the account panel of Felipe view.
 
@@ -300,7 +320,7 @@ Things to know:
 
 Nothing runs on a schedule: a change in Salesforce shows here after the next update you ask for. There are two ways to update, and they start from the same place:
 
-- **The whole book:** click **Update data** at the top right of Buckets, Book of business or No autorenew in Felipe view, or of Haroldo view or a saved view. In Hernan view the button is at the bottom of the left menu.
+- **The whole book:** click **Update data** at the top right of Buckets, Book of business or No autorenew in Felipe view, of those pages, Today or My tasks in Main view, or of Haroldo view or a saved view. In Hernan view the button is at the bottom of the left menu.
 - **One account:** open the account and click **Update data** at the top right of its panel, in any view.
 
 The window that opens offers both ways and says when each one last ran. The line under the page title (in Hernan view, at the bottom of the left menu) says when the book was last updated, which way and by whom; see [Last update](#last-update-when-which-way-and-who).
@@ -311,7 +331,7 @@ The window that opens offers both ways and says when each one last ran. The line
 
 | What is read | What it fills in |
 | --- | --- |
-| The account | Account owner, ARR, product ARR, country, team, number of active subdomains, renewal manager |
+| The account | Account owner, ARR, country, team, number of active subdomains, renewal manager |
 | Its open renewals | The list of open renewals, and from the primary one the account's term end, AutoRenew and renewal status |
 | Its active subdomains | The EWS score, and the plan and usage figures |
 | Logged emails and recorded calls | The day of the newest email and of the newest call with the account, by anyone |
@@ -325,7 +345,7 @@ Things to know:
 
 - **Which accounts:** every account that has a Salesforce id, which comes from its Salesforce link, and that is not inactive because a data load dropped it or because you marked it Churned or New CSM. The notes say what was left out. An update never adds, removes or renames an account.
 - **Whose activity:** the Salesforce user who has the email in **About you** (next to **Update data** in Haroldo view, and under the heading of the left menu in Hernan view). When that email is empty, it is the user logged in to `sf`. The window says who it read as.
-- **What you keep:** notes, risk, cadence, details, MTM comments, Slack links, your contact tracking and the EWS history are never touched. A renewal manager you typed here stays the one shown.
+- **What you keep:** notes, risk, cadence, details, MTM comments, Slack links, your contact tracking and the EWS history are never touched. A renewal manager set through the API stays the one shown, until the AI sends `"renewalManager": null` for the account.
 - **Empty in Salesforce:** an empty ARR leaves the ARR here as it was, and a note says so. The other fields of the account become empty here too.
 - **EWS score:** the score of the subdomain of the primary renewal. Without one, the score of the subdomain the account already has here. Without that, the score of the active subdomain with the highest ARR.
 - **A renewal that just closed:** when an account has no open renewal with a term end any more, its term end is kept and a note names the account. Whether it is now month-to-month is for the AI update to settle.
@@ -349,7 +369,7 @@ Three kinds of edits made by you are written to Salesforce, all with the Salesfo
 
 | What you edit | Where | What is written in Salesforce |
 | --- | --- | --- |
-| A renewal's risk amounts, renewal status and CSG notes | Haroldo view, **Edit** | The same fields of the Opportunity |
+| A renewal's risk amounts, renewal status, CSG notes, next step and current status | Haroldo view, **Edit** | The same fields of the Opportunity |
 | A line added with **Add to CSG Notes** | Hernan view, Today | The top of the Opportunity's CSG notes |
 | A Salesforce task's status and comments | Haroldo view, **My tasks** | Status and Comments of the Task |
 | MTM comments | The account panel in Felipe view | See [Sending MTM comments to Salesforce](#sending-mtm-comments-to-salesforce) |
@@ -444,7 +464,7 @@ If you never created a key, MiniCRM never asks for one.
 | The browser says the page can't be reached | MiniCRM isn't running. Start it again ([Get it and start it](#get-it-and-start-it)) and keep its window open |
 | Terminal says `address already in use` | MiniCRM is already running in another window. Use that one, or close it first |
 | An account is missing from Buckets | It is probably Inactive. Look under **Book of business → Inactive** |
-| An account is in Month-to-Month and you expected another bucket | It has no term end date. Add one under **Edit** |
+| An account is in Month-to-Month and you expected another bucket | It has no term end date. The term end comes from the account's open renewal: run **Update data**, or ask your AI assistant to update the account |
 | A link shows as plain text | It needs the `[text](address)` form, and the address must start with `https://` |
 | It asks for an API key | See [If it asks for an API key](#if-it-asks-for-an-api-key) |
 | **Update from Salesforce** says Salesforce could not be read | The `sf` command is missing or not logged in. Run `sf org login web`, then `minicrm sf-check` in Terminal to see what fails |
@@ -479,7 +499,7 @@ Three commands besides starting the server: `minicrm version` prints the version
 
 - **Key:** once a key exists, send it as `MiniCRM-X-Key: <key>` (or `Authorization: Bearer <key>`).
 - **Body:** JSON. Send only the fields you want to change. `null` clears a field. A field name MiniCRM does not know is refused with a `400` that names it.
-- **Source:** send `X-MiniCRM-Source: ai` on every write that copies values from Salesforce or another system. The account's `aiUpdatedAt` is set, and nothing is sent back to Salesforce. Without the header, a change to an opportunity's `riskMostLikely`, `riskBest`, `riskWorst`, `renewalStatus` or `csgNotes`, or to a Salesforce task's `status` or `comments`, counts as typed by a person and is written to Salesforce first. A person cannot change the other fields of an opportunity or of a Salesforce task. The source `salesforce` belongs to MiniCRM's own update from Salesforce: a request that sends it is treated as having no source.
+- **Source:** send `X-MiniCRM-Source: ai` on every write that copies values from Salesforce or another system. The account's `aiUpdatedAt` is set, and nothing is sent back to Salesforce. Without the header a request counts as typed by a person, and a person changes only what is theirs. On an account (`PATCH /api/accounts/:id`) that is `risk`, `cadence`, `extra_notes`, `mtmComments` and the contact tracking; a change to any other field is refused with a `400` that names it. A change to an opportunity's `riskMostLikely`, `riskBest`, `riskWorst`, `renewalStatus`, `csgNotes`, `nextStep` or `currentStatus`, or to a Salesforce task's `status` or `comments`, is written to Salesforce first. A person cannot change the other fields of an opportunity or of a Salesforce task. `POST /api/accounts` and `POST /api/import` take every field with or without the header, so a file from **Export data** can be loaded back. The source `salesforce` belongs to MiniCRM's own update from Salesforce: a request that sends it is treated as having no source.
 - **Formats:** a date is `YYYY-MM-DD`; money is a number, or text such as `$44,921.53`; a Salesforce id has 15 or 18 characters.
 - **Errors:** `{"error": "..."}` with `400` (a value is not valid), `401` (key), `404`, `409` (a name is taken, or Salesforce holds a newer value: then `"conflict": true` and `"current"` with Salesforce's values; add `?force=1` to overwrite) or `502` (Salesforce could not be reached).
 
@@ -492,8 +512,7 @@ Three commands besides starting the server: `minicrm version` prints the version
 | `name` | text | Account name. `[Name](https://…)` sets `accountLink` too |
 | `sfId` | Salesforce id | The Account id. Taken from `accountLink` when that is a Salesforce address |
 | `accountLink` | web address | The account in Salesforce |
-| `arr` | money | ARR of the account |
-| `pdArr` | money | Product ARR, when it differs from `arr`. Hernan view uses it |
+| `arr` | money | ARR of the account, the one every view uses. From Salesforce it is the account's Total ARR. The earlier second field `pdArr` is gone: a request that still sends it is accepted and the value is ignored |
 | `termEnd`, `autorenew`, `renewalStatus` | date, true/false, text | The renewal. Filled in from `opportunities` when those are sent |
 | `accountOwner`, `accountOwnerLink` | text, web address | The account owner and their Slack profile |
 | `renewalManager`, `renewalManagerLink` | text, web address | The renewal rep and their Slack profile |
@@ -510,7 +529,7 @@ Three commands besides starting the server: `minicrm version` prints the version
 | `opportunities` | list | The open renewals, see below. Replaces the whole list |
 | `risk`, `cadence` | `Yes` / `No`; a cadence such as `Monthly` | Your own tracking |
 | `details`, `mtmComments` | text | Standing information; month-to-month comments |
-| `notes` | text | Adds a note |
+| `extra_notes` | text, or a list of texts | Adds a note. In an answer it is the list of every note of the account, newest first. Notes live in MiniCRM only. The earlier name `notes` is still read in a request and in an export file |
 | `contactStatus`, `lastContact`, `lastChannel`, `nextFollowup`, `followupNote`, `replyDismissed` | text, dates | Your contact tracking in Hernan view. `GET /api/meta` lists the statuses and channels |
 
 MiniCRM works these out itself and ignores them in a request: `id`, `days`, `bucketId`, `bucketName`, `termType`, `fiscalQuarter`, `status`, `inactiveReason`, `inactiveRule`, `inactiveSince`, `lastEmailDaysAgo`, `lastGongDaysAgo`, `noteCount`, `contract`, `source`, `contacts`, `createdAt`, `updatedAt`.
@@ -536,7 +555,8 @@ Each item of `opportunities`:
 | `riskMostLikely`, `riskBest`, `riskWorst` | numbers | The risk forecast. A person can edit them |
 | `renewalStatus` | text | A person can edit it |
 | `csgNotes` | text | A person can edit it |
-| `nextStep`, `nextStepDate`, `currentStatus`, `currentStatusDate` | text and dates | |
+| `nextStep`, `currentStatus` | text | A person can edit them |
+| `nextStepDate`, `currentStatusDate` | dates | The day Salesforce last saw the text change. Read back from Salesforce after a person's edit |
 
 The account's `termEnd`, `autorenew` and `renewalStatus` follow its primary renewal: among the opportunities of a renewal type that have a `termEnd`, the earliest one. When the list has no such opportunity, an account that had one before loses its `termEnd` and becomes month-to-month, unless the same request sends a `termEnd` for the account. `PATCH /api/opportunities/:id` changes one opportunity.
 
@@ -648,7 +668,7 @@ Fields, by kind:
 
 - **Text:** `owner`, `status`, `bucket`, `country`, `team`, `subdomain`, `fiscalQuarter`, `contract` (Termed or Evergreen), `renewalStatus`, `renewalManager`, `renewalRep`, `renewalRepManager`, `stage`, `termType`, `nextStep`, `currentStatus`, `csgNotes`, `lastEngType`, `contactStatus`, `lastChannel`, `followupNote`, `risk`, `cadence`, `details`. Only `subdomain`, `nextStep`, `currentStatus`, `csgNotes`, `followupNote` and `details` take `contains`.
 - **Number:** `activeSubdomains`, `days` (days to term end), `openRenewals`, `ews`, `ewsM1`, `ewsM3`, `ewsM6`, `ewsChange` (now against 3 months ago), `users`, `contracted`, `deployedPct`, `incMonth`, `openTasks` (open Salesforce tasks), `noteCount`.
-- **Money:** `arr`, `pdArr`, `renewalAmount`, `riskMostLikely`, `riskBest`, `riskWorst`.
+- **Money:** `arr`, `renewalAmount`, `riskMostLikely`, `riskBest`, `riskWorst`.
 - **Date:** `termEnd`, `closeDate`, `nextStepDate`, `currentStatusDate`, `lastEmail`, `lastGong`, `lastGongMine`, `lastEngDate`, `lastContact`, `nextFollowup`, `aiUpdatedAt`, `sfUpdatedAt`, `sfPushedAt` (last sent to Salesforce).
 - **Yes / No:** `autorenew`.
 

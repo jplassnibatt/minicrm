@@ -4,10 +4,23 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// The id filter keeps the listed accounts; an id nobody has keeps none.
+func TestFilterAccountsByID(t *testing.T) {
+	items := []Account{{ID: 1, Status: "Active"}, {ID: 2, Status: "Active"}, {ID: 3, Status: "Active"}}
+	for q, want := range map[string]int{"id=1,3": 2, "id=0": 0, "": 3} {
+		v, _ := url.ParseQuery(q)
+		got, err := filterAccounts(items, v)
+		if err != nil || len(got) != want {
+			t.Errorf("%q: got %d accounts (err %v), want %d", q, len(got), err, want)
+		}
+	}
+}
 
 // useDefaultBuckets loads the standard scheme plus the two built-in buckets, with ids.
 func useDefaultBuckets() {
@@ -301,7 +314,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 	r, err := src.createAccount(body(`{"name": "Acme", "arr": 5000, "termEnd": "2030-01-31", "autorenew": false,
 		"accountLink": "https://sf.example/1", "slackChannel": "[#acme](https://slack.example/C1)", "ews": 41,
-		"risk": "Yes", "cadence": "Weekly", "details": "line one\nline two", "mtmComments": "02/07/25 first\n11/24/26 second", "notes": ["newest", "oldest"]}`), "")
+		"risk": "Yes", "cadence": "Weekly", "details": "line one\nline two", "mtmComments": "02/07/25 first\n11/24/26 second", "extra_notes": ["newest", "oldest"]}`), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,6 +338,23 @@ func TestExportImportRoundTrip(t *testing.T) {
 	}
 	if got, _ := dump(dst); got != want {
 		t.Errorf("round trip differs:\n got %s\nwant %s", got, want)
+	}
+
+	// A file exported before the notes field was renamed carries them as "notes".
+	for _, acct := range data["accounts"].([]any) {
+		m := acct.(map[string]any)
+		m["notes"] = m["extra_notes"]
+		delete(m, "extra_notes")
+	}
+	older := open("older.db")
+	if err := loadBuckets(older.db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := older.importAccounts(data, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := dump(older); got != want {
+		t.Errorf("an export file with the old field name differs:\n got %s\nwant %s", got, want)
 	}
 }
 

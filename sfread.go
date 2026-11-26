@@ -81,7 +81,7 @@ func soqlLike(s string) string {
 func soqlIn(ids []string) string { return "('" + strings.Join(ids, "','") + "')" }
 
 func qAccounts(in string) string {
-	return "SELECT Id, Name, Owner.Name, Total_ARR__c, PD_ARR_del__c, BillingCountry, OwnerUserTeam__c, " +
+	return "SELECT Id, Name, Owner.Name, Total_ARR__c, BillingCountry, OwnerUserTeam__c, " +
 		"of_Active_PD_Datas__c, Renewal_Rep_Lookup__r.Name FROM Account WHERE Id IN " + in
 }
 
@@ -892,7 +892,6 @@ func (j *sfJob) readAccounts() error {
 		} else {
 			noARR = append(noARR, t.row.Name)
 		}
-		b["pdArr"] = r["PD_ARR_del__c"]
 		b["country"] = sfText(r, "BillingCountry")
 		b["team"] = sfText(r, "OwnerUserTeam__c")
 		b["activeSubdomains"] = r["of_Active_PD_Datas__c"]
@@ -924,7 +923,7 @@ func (j *sfJob) readAccounts() error {
 		j.note("ARR is empty in Salesforce, so it was left as it was: %s.", joinNames(noARR))
 	}
 	if len(typed) > 0 {
-		j.note("A renewal manager typed in MiniCRM is shown instead of the one in Salesforce: %s. Clear the name here to show Salesforce's.", joinNames(typed))
+		j.note("A renewal manager set through the API is shown instead of the one in Salesforce: %s. To show Salesforce's, have your AI assistant send \"renewalManager\": null for the account.", joinNames(typed))
 	}
 	return nil
 }
@@ -1264,7 +1263,7 @@ func (j *sfJob) apply() {
 
 // sfUnchanging are the fields left out when two states of an account are compared: the
 // computed ones and the dates of the updates themselves.
-var sfUnchanging = append([]string{"aiUpdatedAt", "manualUpdatedAt", "sfUpdatedAt", "sfPushedAt", "sfPushedWhat", "notes"}, readOnlyFields...)
+var sfUnchanging = append([]string{"aiUpdatedAt", "manualUpdatedAt", "sfUpdatedAt", "sfPushedAt", "sfPushedWhat", notesField}, readOnlyFields...)
 
 func accountShape(r row) map[string]any {
 	m, _ := jsonRound(present(r, todayISO())).(map[string]any)

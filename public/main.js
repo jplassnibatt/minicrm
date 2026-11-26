@@ -1,0 +1,23 @@
+'use strict';
+// Main view: Felipe's pages, with the Today page of Hernan view and the My tasks page of
+// Haroldo view between them. Nothing is drawn here: each page is still drawn by the file it
+// comes from (app.js, hernan.js, haroldo.js), which knows it may be on screen in this view.
+// The look is Felipe's (the Main view part of styles.css), and the chart of ARR by fiscal
+// quarter above the account tables is in app.js, next to the tables it filters.
+(() => {
+  const from = (layout, key) => LAYOUTS[layout].pages.find(p => p.key === key);
+  const today = from('hernan', 'today'), tasks = from('haroldo', 'tasks');
+  registerLayout('main', {
+    label: 'Main view',
+    pages: [
+      { key: 'today', title: 'Today', sub: 'What needs you today: meetings, calls to write up, replies, follow-ups and Salesforce tasks.',
+        icon: today.icon, render: today.render, count: today.count, actions: updateAction },
+      from('felipe', 'book'), from('felipe', 'buckets'), from('felipe', 'noar'),
+      { key: 'tasks', title: 'My tasks', sub: 'Your open Salesforce tasks by status. A change of status or comments is saved to Salesforce.',
+        icon: tasks.icon, render: tasks.render, count: tasks.count, actions: updateAction },
+      from('felipe', 'notes'),
+    ],
+  });
+  // First in the View list, and so the view MiniCRM opens with the first time (route in app.js).
+  layoutKeys.unshift(layoutKeys.pop());
+})();
