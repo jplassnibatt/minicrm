@@ -10,7 +10,7 @@ const fmtDate = iso => {
   if (!iso) return '—';
   const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(iso);
   if (!m) return '—';
-  return `${Number(m[2])} ${monthNames[Number(m[2]) - 1]}, ${m[1]}`;
+  return `${Number(m[3])} ${monthNames[Number(m[2]) - 1]}, ${m[1]}`;
 };
 const fmtStamp = iso => {
   if (!iso) return '';
@@ -31,23 +31,85 @@ const fmtDateTime = iso => {
   const h12 = h % 12 || 12;
   return `${d.getDate()} ${monthNames[d.getMonth()]}, ${d.getFullYear()}, ${h12}:${m}:${s} ${ampm}`;
 };
-const fmtDiff = (a, b) => {
-  if (!a || !b) return '';
-  const diffDays = Math.round(Math.abs(new Date(a) - new Date(b)) / (1000 * 60 * 60 * 24));
-  if (diffDays < 1) return 'less than a day';
-  if (diffDays < 14) return `${diffDays} day${diffDays !== 1 ? 's' : ''}`;
-  const weeks = Math.round(diffDays / 7);
-  return `${weeks} week${weeks !== 1 ? 's' : ''}`;
+// A length of time in words: "less than a minute", "12 min", "1 h 51 min", "3 days", "2 weeks".
+const fmtSpan = ms => {
+  const min = Math.round(Math.abs(ms) / 60000);
+  if (min < 1) return 'less than a minute';
+  if (min < 60) return `${min} min`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+  const days = Math.round(min / (24 * 60));
+  return days < 14 ? `${days} day${days !== 1 ? 's' : ''}` : `${Math.round(days / 7)} weeks`;
+};
+// How long ago a time was: "just now", "2 h 5 min ago", "yesterday", "6 days ago", "3 weeks
+// ago". From half a day on it counts the days of the calendar, the way "the 20th, and today
+// is the 26th" is read, not the hours that passed.
+const fmtAgo = (iso, now = new Date()) => {
+  const then = new Date(iso), passed = now - then;
+  const dayNo = d => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+  const days = dayNo(now) - dayNo(then);
+  if (passed < 60000) return 'just now';
+  if (days < 1 || passed < 12 * 3600e3) return `${fmtSpan(passed)} ago`;
+  if (days === 1) return 'yesterday';
+  return days < 14 ? `${days} days ago` : `${Math.round(days / 7)} weeks ago`;
 };
 
-const VIEWS = {
-  buckets: { title: 'Buckets', sub: 'Active accounts sorted into the priority waterfall. Pick a bucket to work it, or add your own.' },
-  book: { title: 'Book of business', sub: 'Every account assigned to you, including inactive ones.' },
-  noar: { title: 'No autorenew', sub: 'Active accounts with AutoRenew off and a renewal due in under 90 days, whatever their ARR.' },
-  notes: { title: 'Notes log', sub: 'Every saved note in one place, newest first.' },
-  activity: { title: 'Activity', sub: 'Every change made through the app or the API.' },
-  api: { title: 'API', sub: 'Everything this app does goes through these endpoints. Use them from scripts or other tools.' },
+// ------------------------------------------------------------------ views
+// A view is a set of pages over the same accounts. Felipe's pages are in this file; hernan.js,
+// haroldo.js and builder.js add theirs with registerLayout(). A page is
+// { key, title, heading, sub, icon, render, count, countClass, search, mine }: `mine` marks the
+// pages whose clicks this file handles, `search` the ones that use the search box in the top bar,
+// `countClass` answers a class for the number next to the page's name, and `heading` is the
+// title at the top of the page when it is not the name in the menu. A view may also
+// draw the top and the foot of the sidebar itself: its `chrome` is { brand(), foot() }, each
+// answering the HTML of that part (see drawOwnChrome). The selected view is on <html> as
+// data-layout, for the views that have their own look.
+const ICONS = {
+  buckets: '<path d="M4 5h16M4 12h10M4 19h6"/>',
+  book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h11"/>',
+  warn: '<path d="M12 8v5M12 16.5v.5M10.3 4.2 2.9 17a2 2 0 0 0 1.7 3h14.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/>',
+  notes: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>',
+  activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  api: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+  today: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3.5V7M16 3.5V7M9 15l2 2 4-4"/>',
+  overview: '<rect x="3.5" y="3.5" width="7" height="9" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="15.5" width="7" height="5" rx="2"/>',
+  accounts: '<path d="M4 20V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V20M15 9h3.5A1.5 1.5 0 0 1 20 10.5V20M3 20h18M8 8h3M8 12h3M8 16h3"/>',
+  convert: '<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.5M20 4v4.5h-4.5M20 12a8 8 0 0 1-13.7 5.6L4 15.5M4 20v-4.5h4.5"/>',
+  tasks: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L6.8 5M3.5 12l1.2 1.2L6.8 11M3.5 18l1.2 1.2L6.8 17"/>',
+  guide: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5zM20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/>',
+  table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9 9.5v10"/>',
 };
+const LAYOUTS = {};    // key -> { label, pages, saved }
+const layoutKeys = []; // in the order they were added
+function registerLayout(key, def) {
+  if (!LAYOUTS[key]) layoutKeys.push(key);
+  LAYOUTS[key] = def;
+}
+function unregisterLayout(key) {
+  delete LAYOUTS[key];
+  const i = layoutKeys.indexOf(key);
+  if (i >= 0) layoutKeys.splice(i, 1);
+}
+// Pages every view has, listed under its own.
+const SHARED_PAGES = [
+  { key: 'activity', title: 'Activity', sub: 'Every change made through the app or the API.', icon: ICONS.activity, render: () => renderActivity(), mine: true },
+  { key: 'api', title: 'API', sub: 'Everything this app does goes through these endpoints. Use them from scripts or other tools.', icon: ICONS.api, render: () => renderApi(), mine: true },
+];
+// The button on Felipe's account tables that brings data in: from Salesforce with the sf
+// command, or through the AI assistant (book.js). The other views have their own.
+const updateAction = () => '<button type="button" class="btn" id="update-data">Update data</button>';
+registerLayout('felipe', {
+  label: 'Felipe view',
+  pages: [
+    { key: 'buckets', title: 'Buckets', sub: 'Active accounts sorted into the priority waterfall. Pick a bucket to work it, or add your own.', icon: ICONS.buckets, render: () => renderAccountsView(), search: true, mine: true, actions: updateAction },
+    { key: 'book', title: 'Book of business', sub: 'Every account assigned to you, including inactive ones.', icon: ICONS.book, render: () => renderAccountsView(), search: true, mine: true, actions: updateAction },
+    { key: 'noar', title: 'No autorenew', sub: 'Active accounts with AutoRenew off and a renewal due in under 90 days, whatever their ARR.', icon: ICONS.warn, render: () => renderAccountsView(), search: true, mine: true, actions: updateAction, count: () => (state.summary ? state.summary.noAutorenewUnder90.count : 0) },
+    { key: 'notes', title: 'Notes log', sub: 'Every saved note in one place, newest first.', icon: ICONS.notes, render: () => renderNotes(), mine: true, count: () => (state.summary ? state.summary.notesAdded : 0) },
+  ],
+});
+const pagesOf = key => [...LAYOUTS[key].pages, ...SHARED_PAGES];
+const currentPage = () => pagesOf(state.layout).find(p => p.key === state.view) || LAYOUTS[state.layout].pages[0];
+// True on Felipe's three account tables, which reload one table page instead of redrawing.
+const onAccountsTable = () => state.layout === 'felipe' && ['buckets', 'book', 'noar'].includes(state.view);
 const FILTERS = [
   { key: 'accountOwner', label: 'Account Owner', options: m => m.accountOwners },
   { key: 'renewalManager', label: 'Renewal manager', options: m => m.renewalManagers },
@@ -71,9 +133,11 @@ function showMtmStatus(a) {
 }
 
 const state = {
-  view: 'buckets', bucketId: null, bookStatus: 'active', q: '', filters: {},
+  layout: 'felipe', view: 'buckets', routed: false, bookStale: true, drawerGuard: null,
+  bucketId: null, bookStatus: 'active', q: '', filters: {},
   sort: null, order: null, offset: 0, notes: [], meta: null, summary: null, openId: null, tableSeq: 0, mtmStatus: null,
   selected: new Set(), pageIds: new Set(),
+  updates: null, // what GET /api/updates answered: when data last moved, and which way
 };
 
 // ------------------------------------------------------------------ API client
@@ -87,9 +151,17 @@ async function api(path, opts = {}) {
     const entered = window.prompt('This server requires an API key:');
     if (entered) { try { localStorage.setItem('csm-api-key', entered.trim()); } catch (e) {} return api(path, opts); }
   }
+  const wrote = res.ok && (opts.method || 'GET') !== 'GET';
+  if (wrote) updatesSoon(); // a save may have gone to Salesforce: the "last update" line follows
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    // status and data let a caller tell a conflict (409, with Salesforce's current values) from a failure.
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
   return data;
 }
 
@@ -127,22 +199,182 @@ function touch(label, date, ago, fresh, stale) {
 }
 const engagementCell = a => `<div>${touch('Email', a.lastEmail, a.lastEmailDaysAgo, 14, 45)}</div><div class="sub">${touch('Gong', a.lastGong, a.lastGongDaysAgo, 30, 90)}</div>`;
 
+// ------------------------------------------------------------------ last updates
+// Data moves three ways between Salesforce and MiniCRM, and a fourth kind of change moves
+// nothing: a renewal value a person changes here, which stays here. MiniCRM keeps when each
+// last happened: on every account (sfUpdatedAt, aiUpdatedAt, sfPushedAt, manualUpdatedAt) and
+// for the book (GET /api/updates).
+const UPDATE_KINDS = {
+  sf: { who: 'Update data', pill: 'blue', dir: 'Salesforce → MiniCRM', how: 'MiniCRM read Salesforce itself with the sf command, from the Update data button. No AI.' },
+  ai: { who: 'AI', pill: 'purple', dir: 'Salesforce → MiniCRM', how: 'Your AI assistant wrote what it read in Salesforce, Snowflake and Slack.' },
+  push: { who: 'Human', pill: 'amber', dir: 'MiniCRM → Salesforce', how: 'A change you saved in MiniCRM was written to Salesforce.' },
+  local: { who: 'Human', pill: 'amber', dir: 'MiniCRM only', how: 'A renewal value you changed in MiniCRM: ARR, term end, AutoRenew, renewal status or the contract outcome. It was not sent to Salesforce.' },
+};
+const kindTag = k => `<span class="pill ${UPDATE_KINDS[k].pill}" title="${esc(UPDATE_KINDS[k].how)}">${UPDATE_KINDS[k].who}</span>`;
+const newestOf = list => list.filter(u => u && u.at).sort((x, y) => new Date(y.at) - new Date(x.at))[0] || null;
+// A date and time without the year while it is this year's: "25 Nov, 11:20 PM".
+const fmtShort = iso => (new Date(iso).getFullYear() === new Date().getFullYear() ? fmtStamp(iso).replace(/, \d{4},/, ',') : fmtStamp(iso));
+
+// When a person last changed a renewal value of the account that stayed in MiniCRM: its
+// manualUpdatedAt, unless that is the very change that was written to Salesforce (one save
+// sets both dates, a moment apart). Same rule as sameSave in updates.go.
+const keptHereAt = a => (a.manualUpdatedAt && !(a.sfPushedAt && Math.abs(new Date(a.sfPushedAt) - new Date(a.manualUpdatedAt)) < 2000) ? a.manualUpdatedAt : null);
+// The four dates one account keeps. `none` is what to say where there is no date.
+const accountUpdates = a => [
+  { kind: 'sf', at: a.sfUpdatedAt }, { kind: 'ai', at: a.aiUpdatedAt }, { kind: 'push', at: a.sfPushedAt, what: a.sfPushedWhat },
+  // With no date of its own while the account has a change by hand, that change is the one above it, sent to Salesforce.
+  { kind: 'local', at: keptHereAt(a), what: 'Renewal value changed by hand, not sent to Salesforce', none: a.manualUpdatedAt ? 'none since' : 'never' },
+];
+// The newest of them in one line: who, which way and when. It sits under the account's name.
+function lastUpdateLine(a) {
+  const u = newestOf(accountUpdates(a));
+  if (!u) return '<span class="muted">Last update: none yet</span>';
+  return `<span class="muted">Last update</span> ${kindTag(u.kind)} ${UPDATE_KINDS[u.kind].dir} · <time datetime="${esc(u.at)}">${fmtStamp(u.at)}</time>`;
+}
+// The "Last update" section of the account panel: a row for each kind, the newest in bold,
+// then how the last renewal value changed by hand compares with the AI's last update.
+function syncInfoHtml(a) {
+  const cu = a.aiUpdatedAt, mu = a.manualUpdatedAt;
+  // Which of the two came later, how long ago that was, and how long after the other one.
+  // The older of the two dates is shown in red: the newer one may have replaced its values.
+  let comparison = '';
+  if (cu && mu) {
+    const gap = fmtSpan(new Date(cu) - new Date(mu));
+    comparison = new Date(cu) > new Date(mu)
+      ? `Updated by the AI ${fmtAgo(cu)}, ${gap} after the last change by hand`
+      : `Changed by hand ${fmtAgo(mu)}, ${gap} after the AI's last update`;
+  }
+  const older = cu && mu ? (new Date(cu) < new Date(mu) ? 'ai' : new Date(mu) < new Date(cu) ? 'hand' : '') : '';
+  const isOlder = u => (u.kind === 'ai' ? older === 'ai' : older === 'hand' && u.at === mu);
+  const list = accountUpdates(a), newest = newestOf(list);
+  const row = u => `<tr${u === newest ? ' class="newest"' : ''}><td>${kindTag(u.kind)}</td>
+      <td>${UPDATE_KINDS[u.kind].dir}${u.at && u.what ? `<div class="sub">${esc(u.what)}</div>` : ''}</td>
+      <td class="when"${u.at && isOlder(u) ? ' style="color: var(--red)"' : ''}>${u.at ? `<time datetime="${esc(u.at)}">${fmtDateTime(u.at)}</time>` : `<span class="muted">${u.none || 'never'}</span>`}</td></tr>`;
+  return `<h3 class="section-title">Last update</h3>
+    <table class="upd-kinds"><tbody>${list.map(row).join('')}</tbody></table>
+    <small class="muted upd-legend"><b>Update data</b> is the button at the top of this panel. <b>AI</b> is your AI assistant. <b>Human</b> is a change you saved here: one that was written to Salesforce, or a renewal value that stays in MiniCRM only. The newest of the four is in bold, and is the one shown under the account's name.</small>
+    ${comparison ? `<div class="field comparison">${comparison}</div>` : ''}`;
+}
+
+// What GET /api/updates answered, as a flat list: for the Update data button and for the AI,
+// the last update of the whole book and the last one of a single account when that came
+// later; for a person, the last change written to Salesforce and the last one kept here.
+function updateMarks() {
+  const u = state.updates;
+  if (!u) return [];
+  const m = (kind, scope, x) => (x ? { kind, scope, ...x } : null);
+  return [m('sf', 'book', u.fromSalesforce.book), m('sf', 'one', u.fromSalesforce.one), m('ai', 'book', u.fromAI.book),
+    m('ai', 'one', u.fromAI.one), m('push', 'one', u.toSalesforce), m('local', 'one', u.inMiniCRM)].filter(Boolean);
+}
+// The line under the page title: the last update of the whole book, then whatever touched a
+// single account after it. A click opens every date.
+function renderLastUpdates() {
+  const el = $('#last-updates'), u = state.updates;
+  drawOwnChrome(); // a view that draws the sidebar's foot itself may show these dates there
+  el.hidden = !u;
+  if (!u) return;
+  const marks = updateMarks(), book = newestOf(marks.filter(x => x.scope === 'book')), last = newestOf(marks);
+  const entry = (x, where) => `<span class="lu">${kindTag(x.kind)} ${UPDATE_KINDS[x.kind].dir} · ${where} · <time datetime="${esc(x.at)}">${fmtShort(x.at)}</time></span>`;
+  el.innerHTML = `<span class="lu-k">Last update</span>${
+    book ? entry(book, 'whole book') : `<span class="lu muted">${last ? 'whole book: none recorded' : 'none yet'}</span>`}${
+    last && last !== book ? entry(last, esc(last.account || 'one account')) : ''}`;
+}
+function openLastUpdates() {
+  const u = state.updates;
+  if (!u) return;
+  const n = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+  const cell = (x, none) => {
+    if (!x) return `<span class="muted">${none}</span>`;
+    const acct = x.accountId ? `<button type="button" class="link-btn" data-lu-acct="${x.accountId}">${esc(x.account)}</button>` : esc(x.account || '');
+    const more = [x.accounts ? n(x.accounts, 'account') : '', x.failed ? `${n(x.failed, 'part')} could not be read` : '', acct, esc(x.what || '')].filter(Boolean).join(' · ');
+    return `<time datetime="${esc(x.at)}">${fmtDateTime(x.at)}</time>${more ? `<div class="sub">${more}</div>` : ''}`;
+  };
+  const row = (kind, book, one) => `<tr><td>${kindTag(kind)}<div class="sub">${UPDATE_KINDS[kind].dir}</div></td><td>${book}</td><td>${one}</td></tr>`;
+  const both = k => [cell(k.book, 'None recorded'), cell(k.one, k.book ? 'None since' : 'Never')];
+  const single = '<span class="muted">One change at a time</span>';
+  Book.openModal(`${Book.modalHead('Last updates', 'When your data last changed, who did it, and which way it moved between Salesforce and MiniCRM.')}
+    <table class="upd-kinds wide"><thead><tr><th scope="col">Who · which way</th><th scope="col">Whole book</th><th scope="col">Last single account</th></tr></thead><tbody>
+      ${row('sf', ...both(u.fromSalesforce))}
+      ${row('ai', ...both(u.fromAI))}
+      ${row('push', single, cell(u.toSalesforce, 'Never'))}
+      ${row('local', single, cell(u.inMiniCRM, 'Never'))}
+    </tbody></table>
+    <ul class="upd-list">${Object.values(UPDATE_KINDS).map(k => `<li><b>${k.who} · ${k.dir}</b>: ${esc(k.how)}</li>`).join('')}</ul>
+    <p class="muted upd-as">A single account is listed for Update data and for the AI only when it was updated after the whole book. Every account keeps these four dates of its own: open an account to see them, and to update it alone.</p>
+    <div class="modal-foot"><button class="btn secondary" type="button" data-modal-close>Close</button><button class="btn" type="button" id="lu-update">Update data</button></div>`);
+}
+$('#last-updates').addEventListener('click', openLastUpdates);
+$('#modal').addEventListener('click', e => {
+  const acct = e.target.closest('[data-lu-acct]');
+  if (acct) { Book.closeModal(); return openDrawer(acct.dataset.luAcct); }
+  if (e.target.closest('#lu-update')) Book.openUpdateRequest();
+});
+
+// Reads the dates again. A change sent to Salesforce also moves its account's own date, so
+// that is carried to the copies of the account held here without loading them again.
+async function refreshUpdates() {
+  state.updates = await api('/updates');
+  renderLastUpdates();
+  const p = state.updates.toSalesforce;
+  if (!p || !p.accountId) return;
+  for (const acc of [window.Book && Book.account(p.accountId), state.account && state.account.id === p.accountId ? state.account : null]) {
+    if (acc && (!acc.sfPushedAt || new Date(acc.sfPushedAt) < new Date(p.at))) { acc.sfPushedAt = p.at; acc.sfPushedWhat = p.what || ''; }
+  }
+}
+let updatesTimer;
+function updatesSoon() {
+  clearTimeout(updatesTimer);
+  updatesTimer = setTimeout(() => refreshUpdates().catch(() => {}), 250);
+}
+
 // ------------------------------------------------------------------ shell
+// The view selector, and the pages of the selected view with their counts.
+function renderNav() {
+  const link = p => {
+    const on = p.key === state.view, n = p.count ? p.count() : 0, cls = p.countClass ? p.countClass() : '';
+    return `<a href="#/${esc(state.layout)}/${p.key}" class="${on ? 'active' : ''}"${on ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24">${p.icon}</svg>${esc(p.title)}<span class="nav-count${cls ? ' ' + esc(cls) : ''}">${n || ''}</span></a>`;
+  };
+  $('#nav').innerHTML = LAYOUTS[state.layout].pages.map(link).join('') + '<div class="nav-sep" role="separator"></div>' + SHARED_PAGES.map(link).join('');
+  const opt = k => `<option value="${esc(k)}"${k === state.layout ? ' selected' : ''}>${esc(LAYOUTS[k].label)}</option>`;
+  const saved = layoutKeys.filter(k => LAYOUTS[k].saved);
+  $('#layout-select').innerHTML = layoutKeys.filter(k => !LAYOUTS[k].saved).map(opt).join('')
+    + (saved.length ? `<optgroup label="Saved views">${saved.map(opt).join('')}</optgroup>` : '')
+    + (typeof window.startNewView === 'function' ? '<option value="+new">New view…</option>' : '');
+  drawOwnChrome();
+}
+// The parts of the sidebar a view draws itself (its `chrome`): the heading and the foot. The
+// default heading and the default buttons of the foot are hidden while such a view is
+// selected. A part is written again only when its HTML changed, so a button in it keeps
+// the focus.
+const ownChrome = { brand: '', foot: '' };
+function drawOwnChrome() {
+  const own = LAYOUTS[state.layout].chrome || {};
+  for (const part of ['brand', 'foot']) {
+    const el = $(`#${part}-own`), html = own[part] ? own[part]() : '';
+    el.hidden = !own[part];
+    if (ownChrome[part] !== html) { ownChrome[part] = html; el.innerHTML = html; }
+  }
+  $('#brand').hidden = !!own.brand;
+  $('#sidebar-foot').classList.toggle('own', !!own.foot);
+}
+
 function setChrome() {
-  const v = VIEWS[state.view];
-  $('#view-title').textContent = v.title;
-  $('#view-sub').textContent = v.sub;
-  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('active', a.dataset.view === state.view));
-  $('.search').style.visibility = ['buckets', 'book', 'noar'].includes(state.view) ? 'visible' : 'hidden';
-  const s = state.summary, m = state.meta;
+  const page = currentPage();
+  $('#view-title').textContent = page.heading || page.title;
+  $('#view-sub').textContent = typeof page.sub === 'function' ? page.sub() : page.sub;
+  renderNav();
+  $('#page-actions').innerHTML = page.actions ? page.actions() : ''; // the page's own buttons, next to the title
+  $('.search').style.display = page.search ? '' : 'none';
+  const m = state.meta;
   if (m) { $('#app-version').textContent = `MiniCRM ${m.version === 'dev' ? 'dev' : 'v' + m.version}`; checkForUpdates(m.version); }
-  if (s) { $('#nav-noar').textContent = s.noAutorenewUnder90.count || ''; $('#nav-notes').textContent = s.notesAdded || ''; }
 }
 
 async function refreshSummary() {
-  [state.meta, state.summary] = await Promise.all([api('/meta'), api('/summary')]);
+  [state.meta, state.summary, state.updates] = await Promise.all([api('/meta'), api('/summary'), api('/updates').catch(() => null)]);
   if (!bucketOf(state.bucketId)) state.bucketId = state.summary.buckets[0].id; // the selected bucket may have been deleted
+  state.bookStale = true; // whatever led here may have changed accounts the other views hold
   setChrome();
+  renderLastUpdates();
 }
 
 function kpisHtml() {
@@ -313,12 +545,18 @@ async function renderNotes() {
   $('#content').innerHTML = `<div class="panel feed">${rows}</div>`;
 }
 
-const FIELD_LABELS = { apiKey: 'API key', bucket: 'Bucket', risk: 'Risk flag', cadence: 'Cadence', notes: 'Notes', details: 'Details', mtmComments: 'MTM comments', mtmSync: 'Salesforce sync', renewalManager: 'Renewal manager', renewalManagerLink: 'Renewal manager link', contract: 'Contract update', arr: 'ARR', termEnd: 'Term end', autorenew: 'AutoRenew', accountOwner: 'Account Owner', accountLink: 'Account link', accountOwnerLink: 'Account Owner link', slackChannel: 'Slack channel', renewalStatus: 'Renewal status', ews: 'EWS', import: 'Import', asOfDate: 'Day-count date', created: 'Created', deleted: 'Deleted', name: 'Name', lastEmail: 'Last email', lastGong: 'Last Gong' };
+const FIELD_LABELS = { apiKey: 'API key', bucket: 'Bucket', risk: 'Risk flag', cadence: 'Cadence', notes: 'Notes', details: 'Details', mtmComments: 'MTM comments', mtmSync: 'Salesforce sync', renewalManager: 'Renewal manager', renewalManagerLink: 'Renewal manager link', contract: 'Contract update', arr: 'ARR', termEnd: 'Term end', autorenew: 'AutoRenew', accountOwner: 'Account Owner', accountLink: 'Account link', accountOwnerLink: 'Account Owner link', slackChannel: 'Slack channel', renewalStatus: 'Renewal status', ews: 'EWS', import: 'Import', asOfDate: 'Day-count date', created: 'Created', deleted: 'Deleted', name: 'Name', lastEmail: 'Last email', lastGong: 'Last Gong',
+  opportunities: 'Open renewals', contact: 'Contact log', sfId: 'Salesforce Id', pdArr: 'PD ARR', country: 'Country', team: 'Team', activeSubdomains: 'Active subdomains', subdomain: 'Subdomain',
+  ewsM1: 'EWS 1 month ago', ewsM3: 'EWS 3 months ago', ewsM6: 'EWS 6 months ago', ewsAsOf: 'EWS date', lastGongMine: 'My last Gong call', lastEngDate: 'Last engagement', lastEngType: 'Last engagement type', lastEngSubject: 'Last engagement subject',
+  contactStatus: 'Contact status', lastContact: 'Last contact', lastChannel: 'Last channel', nextFollowup: 'Next follow-up', followupNote: 'Follow-up task', replyDismissed: 'Reply dismissed', adoption: 'Adoption', engagement: 'Engagement',
+  riskMostLikely: 'Risk, most likely', riskBest: 'Risk, best case', riskWorst: 'Risk, worst case', csgNotes: 'CSG notes', stage: 'Stage', closeDate: 'Close date', termType: 'Term type', type: 'Type', renewalRep: 'Renewal rep', renewalRepManager: 'Renewal rep manager', renewalAmount: 'Renewal amount', nextStep: 'Next step', nextStepDate: 'Next step date', currentStatus: 'Current status', currentStatusDate: 'Current status date' };
+// "opportunity.csgNotes" is a field of one of the account's open renewals.
+const fieldLabel = f => (f.startsWith('opportunity.') ? 'Renewal: ' + (FIELD_LABELS[f.slice(12)] || f.slice(12)) : FIELD_LABELS[f] || f);
 async function renderActivity() {
   const data = await api('/activity?limit=200');
   if (!data.total) { $('#content').innerHTML = '<div class="panel"><div class="empty">Nothing has changed yet.</div></div>'; return; }
   const rows = data.items.map(e => `<div class="feed-item" ${e.accountId ? `data-id="${e.accountId}"` : ''}>
-      <div class="feed-title">${esc(e.accountName || 'Workspace')} <span class="pill">${esc(FIELD_LABELS[e.field] || e.field)}</span></div>
+      <div class="feed-title">${esc(e.accountName || 'Workspace')} <span class="pill">${esc(fieldLabel(e.field))}</span></div>
       <div class="feed-time">${fmtDateTime(e.at)}</div>
       <div class="feed-text">${e.oldValue ? `<del>${esc(e.oldValue)}</del> → ` : ''}${esc(e.newValue ?? 'cleared')}</div></div>`).join('');
   $('#content').innerHTML = `<div class="panel feed">${rows}</div>`;
@@ -381,7 +619,7 @@ curl -H "MiniCRM-X-Key: $MINICRM_APIKEY" "${o}/api/accounts?bucketId=${s0}&amp;s
   -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
   -d '{"accountLink": "https://example.lightning.force.com/lightning/r/Account/001XX/view", "accountOwnerLink": "https://example.slack.com/team/U111", "renewalManager": "Sam Roe", "renewalManagerLink": "https://example.slack.com/team/U222", "slackChannel": "[#cust-acme](https://example.slack.com/archives/C123)", "details": "Exec sponsor: CTO."}'</pre></div>
     <div class="panel panel-pad"><h3>Fill an account from Salesforce</h3>
-      <p>MiniCRM does not talk to Salesforce; this is the mapping to use when copying values over. <code>termEnd</code> and <code>autorenew</code> come from the account's open renewal opportunity: <code>Name</code> contains "Renewal" and <code>StageName</code> is <code>03 - Validation</code>.</p>
+      <p>MiniCRM does not fetch account data from Salesforce itself; this is the mapping to use when copying values over. <code>termEnd</code> and <code>autorenew</code> come from the account's open renewal opportunity. When you send the open renewals themselves (next example), MiniCRM fills in both, and <code>renewalStatus</code>, from them.</p>
       <table class="map"><thead><tr><th>MiniCRM field</th><th>Salesforce object</th><th>Salesforce field</th></tr></thead><tbody>
         ${[['name', 'Account', 'Name'], ['accountLink', 'Account', 'https://example.lightning.force.com/lightning/r/<Account Id>/view'], ['ews', 'PD_Data__c (active subdomain)', 'subdomain_EWS__c'], ['renewalManager', 'Account', 'Renewal_Rep_Lookup__r.Name'], ['termEnd', 'Opportunity', 'Subscription_Term_End_Date__c'], ['lastEmail', 'Task (TaskSubtype = Email)', 'ActivityDate of the newest one'], ['lastGong', 'Gong__Gong_Call__c', 'Gong__Call_Start__c of the newest one'], ['autorenew', 'Opportunity', 'Subscription_Autorenew__c']]
     .map(([f, obj, sf]) => `<tr><td><code>${f}</code></td><td>${obj}</td><td><code>${esc(sf)}</code></td></tr>`).join('')}
@@ -390,6 +628,27 @@ curl -H "MiniCRM-X-Key: $MINICRM_APIKEY" "${o}/api/accounts?bucketId=${s0}&amp;s
       <pre>curl -X PATCH ${o}/api/accounts/1 \\
   -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
   -d '{"termEnd": "2027-05-22", "autorenew": true, "ews": "66", "renewalManager": "Sam Roe", "accountLink": "https://example.lightning.force.com/lightning/r/001XXXXXXXXXXXXXXX/view"}'</pre></div>
+    <div class="panel panel-pad"><h3>Send an account's open renewals</h3>
+      <p><code>opportunities</code> is the account's whole list of open renewal opportunities: the ones stored here that are not in it are removed. Each one needs its Salesforce id as <code>sfId</code>. The account's <code>termEnd</code>, <code>autorenew</code> and <code>renewalStatus</code> then follow its primary renewal: the opportunity of type <code>Renewal</code> or <code>Renewal w/ Upsell</code> with the earliest <code>termEnd</code>.</p>
+      <p>The header <code>X-MiniCRM-Source: ai</code> says the values were copied from Salesforce: the account's "last AI update" time is set and nothing is sent back. Without it, a change to an opportunity's risk amounts, renewal status or CSG notes, or to a Salesforce task's status or comments, counts as typed by a person and is written to Salesforce first.</p>
+      <pre>curl -X PATCH ${o}/api/accounts/1 \\
+  -H "MiniCRM-X-Key: $MINICRM_APIKEY" -H "X-MiniCRM-Source: ai" \\
+  -d '{"sfId": "001XXXXXXXXXXXXXXX", "opportunities": [{"sfId": "006XXXXXXXXXXXXXXX", "name": "Acme Renewal", "type": "Renewal", "stage": "03 - Validation", "closeDate": "2027-05-22", "termEnd": "2027-05-22", "autorenew": false, "renewalStatus": "Yellow", "csgNotes": "2026-11-20 JD: pricing call booked."}]}'</pre></div>
+    <div class="panel panel-pad"><h3>Load tasks, meetings, calls and messages waiting for a reply</h3>
+      <p>A task is matched by its <code>extId</code>. <code>sfdc:&lt;Task Id&gt;</code> is a Salesforce task; with <code>"replaceSalesforce": true</code> the list is every open one, and the others stored here are removed. Any other <code>extId</code> is a suggestion the person accepts or discards; one already accepted or discarded is not touched again.</p>
+      <p>The feed has four kinds: <code>meeting</code>, <code>call</code>, <code>waiting</code> (customer mail) and <code>slack</code>. A <code>PUT</code> replaces everything of that kind. Link a task or feed item to an account with <code>accountSfId</code>, <code>accountId</code> or <code>accountName</code>.</p>
+      <pre>curl -X POST ${o}/api/tasks/import \\
+  -H "MiniCRM-X-Key: $MINICRM_APIKEY" -H "X-MiniCRM-Source: ai" \\
+  -d '{"replaceSalesforce": true, "tasks": [{"extId": "sfdc:00TXXXXXXXXXXXXXXX", "title": "Send the QBR deck", "status": "Not Started", "due": "2026-12-03", "accountSfId": "001XXXXXXXXXXXXXXX"}]}'
+
+curl -X PUT ${o}/api/feed/meeting \\
+  -H "MiniCRM-X-Key: $MINICRM_APIKEY" -H "X-MiniCRM-Source: ai" \\
+  -d '{"items": [{"extId": "00UXXXXXXXXXXXXXXX", "title": "Acme QBR", "startsAt": "2026-12-03T15:00:00Z", "endsAt": "2026-12-03T16:00:00Z", "accountSfId": "001XXXXXXXXXXXXXXX"}]}'</pre></div>
+    <div class="panel panel-pad"><h3>Save a view</h3>
+      <p>A saved view is what "New view…" in the view selector makes: a table of accounts with its own columns, filters, sorting and cards. The README lists the field names a <code>config</code> can use.</p>
+      <pre>curl -X POST ${o}/api/views \\
+  -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
+  -d '{"name": "Renewing soon", "config": {"scope": "active", "columns": ["owner", "arr", "termEnd", "renewalStatus"], "filters": [{"field": "termEnd", "op": "nextdays", "value": "90"}], "sort": {"key": "termEnd", "dir": "asc"}, "kpis": [{"label": "Accounts", "metric": "count"}, {"label": "ARR", "metric": "sum", "field": "arr"}]}}'</pre></div>
     <div class="panel panel-pad"><h3>Add and list notes</h3>
       <p>Each note is saved with the time it was added. An account's <code>notes</code> field lists all of its notes, newest first, and <code>noteCount</code> is how many it has.</p>
       <pre>curl -X POST ${o}/api/accounts/1/notes \\
@@ -412,7 +671,7 @@ curl -X PATCH ${o}/api/buckets/${s0} \\
   -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
   -d '{"outcome": "Renewed", "newArr": 42000, "newTermEnd": "2027-12-19", "newAutorenew": true}'</pre></div>
     <div class="panel panel-pad"><h3>Load a fresh export</h3>
-      <p>Accounts are matched by name. Risk flags, cadence, notes and contract updates are kept. Accounts missing from the new list become inactive.</p>
+      <p>An account is matched by its Salesforce id (<code>sfId</code>) when both sides have one, otherwise by name. Risk flags, cadence, notes and contract updates are kept. Accounts missing from the new list become inactive, unless the body says <code>"markMissingInactive": false</code>.</p>
       <pre>curl -X POST ${o}/api/import \\
   -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
   -d '{"snapshotDate": "2026-11-18", "accounts": [{"name": "Acme", "arr": 30000, "termEnd": "2027-03-01", "autorenew": false, "accountOwner": "Jane Doe"}]}'</pre></div>
@@ -421,12 +680,7 @@ curl -X PATCH ${o}/api/buckets/${s0} \\
 
 async function render() {
   setChrome();
-  try {
-    if (state.view === 'notes') await renderNotes();
-    else if (state.view === 'activity') await renderActivity();
-    else if (state.view === 'api') await renderApi();
-    else renderAccountsView();
-  } catch (e) { fail(e); }
+  try { await currentPage().render(); } catch (e) { fail(e); }
 }
 
 // ------------------------------------------------------------------ drawer
@@ -442,7 +696,8 @@ const mdLinks = s => esc(s).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?
 const LINK_FIELD = { name: 'accountLink' };
 const withLink = (text, url) => (url ? `[${text}](${url})` : text);
 const drawerTitleHtml = a => `<h2>${linked(a.name, a.accountLink)}</h2>
-  <div class="tags">${bucketPill(a)}<span class="pill ${a.status === 'Active' ? 'green' : ''}">${a.status}</span>${a.renewalStatus ? statusPill(a.renewalStatus) : ''}</div>`;
+  <div class="tags">${bucketPill(a)}<span class="pill ${a.status === 'Active' ? 'green' : ''}">${a.status}</span>${a.renewalStatus ? statusPill(a.renewalStatus) : ''}</div>
+  <div class="last-upd-line">${lastUpdateLine(a)}</div>`;
 const drawerSummaryHtml = a => (a.inactiveReason ? `<div class="notice">${esc(a.inactiveReason)}${a.inactiveSince ? ' · since ' + fmtDate(a.inactiveSince) : ''}</div>` : '');
 
 const outcomeHint = o => {
@@ -513,7 +768,10 @@ function drawerHtml(a) {
   const input = (label, field, value, attrs = '') => `<label class="field"><span>${label}</span><input data-field="${field}" value="${esc(value ?? '')}" ${attrs}>${hint(field)}</label>`;
   return `<div class="drawer-head">
       <div id="drawer-title">${drawerTitleHtml(a)}</div>
-      <button class="icon-btn" id="drawer-close" type="button" aria-label="Close" autofocus><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      <div class="drawer-tools">
+        <button class="btn sm" id="acct-update" type="button" title="Read this account from Salesforce now, or ask your AI assistant for the rest">Update data</button>
+        <button class="icon-btn" id="drawer-close" type="button" aria-label="Close" autofocus><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
     </div>
     <div class="drawer-body">
       <div id="drawer-summary" class="drawer-summary">${drawerSummaryHtml(a)}</div>
@@ -575,28 +833,10 @@ function drawerHtml(a) {
         </div>
         <div id="note-list" class="note-list">${notesListHtml(state.notes)}</div>
       </div>
-      <div id="sync-info">
-        ${(() => {
-          const cu = a.aiUpdatedAt;
-          const mu = a.manualUpdatedAt;
-          const aiOlder = cu && mu && new Date(cu) < new Date(mu);
-          const manualOlder = mu && cu && new Date(mu) < new Date(cu);
-          let comparison = '';
-          if (cu && mu) {
-            const ahead = new Date(cu) > new Date(mu) ? 'AI' : 'Human';
-            const behind = new Date(cu) > new Date(mu) ? 'human' : 'AI';
-            comparison = `${ahead} ahead of ${behind} by ${fmtDiff(cu, mu)}`;
-          }
-          return `
-          <div class="field"><span>Last synced by AI</span><span style="${aiOlder ? 'color: var(--red)' : ''}">${cu ? fmtDateTime(cu) : '<span class="muted">never</span>'}</span></div>
-          ${mu ? `<div class="field"><span>Last manual renewal-field change</span><span style="${manualOlder ? 'color: var(--red)' : ''}">${fmtDateTime(mu)}</span></div>` : ''}
-          ${comparison ? `<div class="field comparison">${comparison}</div>` : ''}
-          `;
-        })()}
-      </div>
+      <div id="sync-info">${syncInfoHtml(a)}</div>
       <div>
         <h3 class="section-title">Update Contract Info</h3>
-        <p class="muted">Record a renewal decision. The account stays in AI's sync flow — this UI is a manual fallback. Changes here count as a manual update and update "Last manual renewal-field change".</p>
+        <p class="muted">Record a renewal decision. The account stays in AI's sync flow — this UI is a manual fallback. Changes here count as a change by hand: they stay in MiniCRM, and show under Last update as "Human · MiniCRM only".</p>
         <div class="box">
           <label class="field"><span>Outcome</span><select id="f-outcome">
             <option value="">No change</option>${state.meta.contractOutcomes.map(o => `<option ${c.outcome === o ? 'selected' : ''}>${o}</option>`).join('')}</select>
@@ -623,16 +863,24 @@ async function openDrawer(id) {
     state.openId = a.id;
     state.editing = false;
     const d = $('#drawer');
+    state.drawerGuard = null;
     d.innerHTML = drawerHtml(a);
-    d.showModal();
+    if (!d.open) d.showModal(); // another view's panel may already have it open
     document.querySelectorAll('tbody tr').forEach(tr => tr.classList.toggle('selected', Number(tr.dataset.id) === a.id));
   } catch (e) { fail(e); }
 }
-function closeDrawer() {
+// Closes the side panel. A view that has unsaved edits in it sets state.drawerGuard, which
+// may refuse; `force` skips the question.
+function closeDrawer(force) {
+  if (!force && state.drawerGuard && !state.drawerGuard()) return false;
+  state.drawerGuard = null;
   state.openId = null;
   $('#drawer').close();
   document.querySelectorAll('tbody tr.selected').forEach(tr => tr.classList.remove('selected'));
+  return true;
 }
+// Escape closes a dialog on its own; route it through closeDrawer so the same rules apply.
+$('#drawer').addEventListener('cancel', e => { e.preventDefault(); closeDrawer(); });
 
 // Full redraw of the account panel that keeps a half-written note.
 function redrawPanel(a) {
@@ -651,9 +899,13 @@ async function save(request, message, redrawDrawer) {
     if (state.openId === id) {
       state.account = a;
       if (redrawDrawer || state.editing) redrawPanel(a);
-      else { state.account = a; $('#drawer-title').innerHTML = drawerTitleHtml(a); $('#drawer-summary').innerHTML = drawerSummaryHtml(a); applyHints(a); const dv = $('#details-view'); if (dv) dv.innerHTML = detailsViewHtml(a); }
+      else {
+        $('#drawer-title').innerHTML = drawerTitleHtml(a); $('#drawer-summary').innerHTML = drawerSummaryHtml(a); applyHints(a);
+        const dv = $('#details-view'); if (dv) dv.innerHTML = detailsViewHtml(a);
+        const si = $('#sync-info'); if (si) si.innerHTML = syncInfoHtml(a); // a save may have gone to Salesforce
+      }
     }
-    if (['buckets', 'book', 'noar'].includes(state.view)) {
+    if (onAccountsTable()) {
       // Keep the page skeleton (and scroll position); just refresh numbers and rows.
       const kp = $('.kpis'); if (kp) kp.outerHTML = kpisHtml();
       const bk = $('.buckets-wrap'); if (bk) bk.outerHTML = bucketsHtml();
@@ -683,6 +935,7 @@ $('#drawer').addEventListener('click', e => {
       return a;
     }, 'MTM comments refreshed from Salesforce', true).then(a => { if (!a) { btn.disabled = false; btn.textContent = 'Refresh from Salesforce'; } });
   }
+  if (e.target.closest('#acct-update')) return Book.openUpdateRequest(state.account);
   if (e.target.closest('#details-toggle')) {
     state.editing = !state.editing;
     const body = $('.drawer-body'), top = body.scrollTop;
@@ -827,7 +1080,12 @@ $('#drawer').addEventListener('paste', e => {
   document.execCommand('insertText', false, linkOnly ? link.href : `[${link.textContent.trim() || link.href}](${link.href})`);
 });
 
+$('#page-actions').addEventListener('click', e => {
+  if (currentPage().mine && e.target.closest('#update-data')) Book.openUpdateRequest();
+});
+
 $('#content').addEventListener('click', async e => {
+  if (!currentPage().mine) return; // another view's page: its own file handles it
   if (e.target.closest('#key-create')) {
     const name = $('#key-name').value.trim();
     if (!name) { toast('Name the key first', true); return $('#key-name').focus(); }
@@ -894,6 +1152,7 @@ $('#content').addEventListener('click', async e => {
   if (row) openDrawer(row.dataset.id);
 });
 $('#content').addEventListener('change', e => {
+  if (!currentPage().mine) return;
   const row = e.target.closest('[data-row-id]');
   if (row) {
     const id = Number(row.dataset.rowId);
@@ -922,6 +1181,7 @@ $('#search').addEventListener('input', e => {
   searchTimer = setTimeout(() => {
     state.q = e.target.value.trim();
     state.offset = 0;
+    if (!onAccountsTable()) return;
     const hadClear = !!$('#clear-filters');
     if (hadClear === !!(state.q || Object.values(state.filters).some(Boolean))) loadTable(); else renderAccountsView();
   }, 200);
@@ -976,7 +1236,8 @@ $('#export-btn').addEventListener('click', async () => {
 });
 
 // Import: a file made by Export (or any { "accounts": [...] } JSON). Accounts are matched by
-// name; nothing is deleted and accounts missing from the file are left as they are.
+// Salesforce id, else by name; no account is deleted and the ones missing from the file are
+// left as they are.
 $('#import-btn').addEventListener('click', () => $('#import-file').click());
 $('#import-file').addEventListener('change', async e => {
   const file = e.target.files[0];
@@ -987,10 +1248,15 @@ $('#import-file').addEventListener('change', async e => {
     try { data = JSON.parse(await file.text()); } catch (err) { throw new Error(`${file.name} is not a JSON file`); }
     if (Array.isArray(data)) data = { accounts: data };
     if (!data || !Array.isArray(data.accounts) || !data.accounts.length) throw new Error(`${file.name} has no accounts in it`);
-    const buckets = Array.isArray(data.buckets) ? data.buckets.length : 0;
+    const size = key => (Array.isArray(data[key]) ? data[key].length : 0);
+    const buckets = size('buckets'), tasks = size('tasks'), views = size('views');
     const n = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
-    if (!window.confirm(`Import ${n(data.accounts.length, 'account')}${buckets ? ` and ${n(buckets, 'bucket')}` : ''} from ${file.name}?\n\nAccounts with the same name are updated with the file's values, new ones are added, and notes are added without duplicates. Nothing is deleted.`)) return;
+    const parts = [n(data.accounts.length, 'account'), buckets && n(buckets, 'bucket'), tasks && n(tasks, 'task'), views && n(views, 'saved view')].filter(Boolean);
+    const what = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
+    const extra = `${data.accounts.some(a => a && Array.isArray(a.opportunities)) ? ' An account\'s list of open renewals becomes the one in the file.' : ''}${views ? ' A saved view with the same name is replaced.' : ''}`;
+    if (!window.confirm(`Import ${what} from ${file.name}?\n\nAccounts you already have (same Salesforce id, or same name) are updated with the file's values, new ones are added, and notes are added without duplicates.${extra} No account is deleted.`)) return;
     const res = await api('/import', { method: 'POST', body: { ...data, markMissingInactive: false } });
+    if (typeof window.loadSavedViews === 'function') await window.loadSavedViews(); // the file may hold saved views
     await afterBucketsChange(`Imported: ${res.created} added, ${res.updated} updated${res.bucketsCreated ? `, ${n(res.bucketsCreated, 'bucket')} added` : ''}`);
   } catch (err) { fail(err); }
 });
@@ -1002,15 +1268,42 @@ $('#theme-btn').addEventListener('click', () => {
   try { localStorage.setItem('csm-theme', root.dataset.theme); } catch (e) {}
 });
 
-function route() {
-  const v = location.hash.replace(/^#\/?/, '');
-  state.view = VIEWS[v] ? v : 'buckets';
+// The address is #/<view>/<page>. A link from before there were views (#/book) is one of
+// Felipe's pages; with no view in it, the one used last opens.
+async function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  let layout = parts[0], page = parts[1];
+  if (!LAYOUTS[layout]) {
+    if (pagesOf('felipe').some(p => p.key === layout)) { page = layout; layout = 'felipe'; } else {
+      let last = '';
+      try { last = localStorage.getItem('csm-layout') || ''; } catch (e) {}
+      layout = LAYOUTS[last] ? last : 'felipe';
+      page = '';
+    }
+  }
+  if (!pagesOf(layout).some(p => p.key === page)) page = LAYOUTS[layout].pages[0].key;
+  const switched = state.routed && state.layout !== layout;
+  state.routed = true;
+  state.layout = layout;
+  state.view = page;
+  document.documentElement.dataset.layout = layout; // styles.css gives some views their own look
+  $('#content').scrollTop = 0;                      // where the page area scrolls on its own, start at the top
+  if (!LAYOUTS[layout].unsaved) { try { localStorage.setItem('csm-layout', layout); } catch (e) {} }
   state.newKey = null; // a created key is shown once, until you leave the page
   state.offset = 0;
   state.sort = state.order = null;
-  closeDrawer();
+  closeDrawer(true);
+  if (switched) await refreshSummary().catch(fail); // an edit made in the other view may have changed the counts
   render();
 }
 window.addEventListener('hashchange', route);
+$('#layout-select').addEventListener('change', e => {
+  if (e.target.value === '+new') return window.startNewView();
+  location.hash = '#/' + e.target.value;
+});
 
-refreshSummary().then(route).catch(fail);
+// Start once every script has run, so the views the other files add are known. The saved
+// views come from the server (builder.js).
+document.addEventListener('DOMContentLoaded', () => {
+  Promise.all([refreshSummary(), typeof window.loadSavedViews === 'function' ? window.loadSavedViews() : null]).then(route).catch(fail);
+});

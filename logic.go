@@ -3,6 +3,7 @@ package main
 // Pure business rules: bucket waterfall, fiscal quarters, inactive rule, account presentation.
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -128,6 +129,35 @@ type row struct {
 	UpdatedAt              string
 	AiUpdatedAt            *string
 	ManualUpdatedAt        *string
+	SfUpdatedAt            *string // last read from Salesforce with the sf CLI (sfread.go)
+	SfPushedAt             *string // last time a change typed here was written to Salesforce (updates.go)
+	SfPushedWhat           string  // what that change was, for example "Renewal status, CSG notes"
+
+	// Added for the Hernan and Haroldo views (see addedColumns in store.go).
+	SfID             string   // Salesforce Account Id; taken from AccountLink when not given
+	PdArr            *float64 // Account.PD_ARR_del__c (Arr is Account.Total_ARR__c)
+	Country          string
+	Team             string
+	ActiveSubdomains *int64
+	Subdomain        string
+	EwsM1            *float64 // EWS 1, 3 and 6 months ago
+	EwsM3            *float64
+	EwsM6            *float64
+	EwsAsOf          *string
+	LastGongMine     *string // last Gong call the CSM was on (LastGong is anyone's)
+	LastEngDate      *string // newest completed task or past event
+	LastEngType      string
+	LastEngSubject   string
+	ContactStatus    *string // the CSM's own tracking, never sent to Salesforce
+	LastContact      *string
+	LastChannel      *string
+	NextFollowup     *string
+	FollowupNote     string
+	ReplyDismissed   *string
+	Adoption         string // JSON object, "" when not set
+	Engagement       string // JSON object, "" when not set
+	Opps             []Opportunity
+	Contacts         []contactItem // newest first
 }
 
 type contractInfo struct {
@@ -172,6 +202,7 @@ type Account struct {
 	LastGongDaysAgo    *int           `json:"lastGongDaysAgo"`
 	Status             string         `json:"status"`
 	InactiveReason     *string        `json:"inactiveReason"`
+	InactiveRule       string         `json:"inactiveRule"` // which rule made it inactive: dropped, reassigned, churned or noArr; empty when active
 	InactiveSince      *string        `json:"inactiveSince"`
 	Risk               *string        `json:"risk"`
 	Cadence            *string        `json:"cadence"`
@@ -187,6 +218,42 @@ type Account struct {
 	UpdatedAt          string         `json:"updatedAt"`
 	AiUpdatedAt        *string        `json:"aiUpdatedAt,omitempty"`
 	ManualUpdatedAt    *string        `json:"manualUpdatedAt,omitempty"`
+	SfUpdatedAt        *string        `json:"sfUpdatedAt,omitempty"`
+	SfPushedAt         *string        `json:"sfPushedAt,omitempty"`   // a change typed here was written to Salesforce
+	SfPushedWhat       string         `json:"sfPushedWhat,omitempty"` // which fields that was
+
+	SfID             string          `json:"sfId"`
+	PdArr            *float64        `json:"pdArr"`
+	Country          string          `json:"country"`
+	Team             string          `json:"team"`
+	ActiveSubdomains *int64          `json:"activeSubdomains"`
+	Subdomain        string          `json:"subdomain"`
+	EwsM1            *float64        `json:"ewsM1"`
+	EwsM3            *float64        `json:"ewsM3"`
+	EwsM6            *float64        `json:"ewsM6"`
+	EwsAsOf          *string         `json:"ewsAsOf"`
+	LastGongMine     *string         `json:"lastGongMine"`
+	LastEngDate      *string         `json:"lastEngDate"`
+	LastEngType      string          `json:"lastEngType"`
+	LastEngSubject   string          `json:"lastEngSubject"`
+	ContactStatus    *string         `json:"contactStatus"`
+	LastContact      *string         `json:"lastContact"`
+	LastChannel      *string         `json:"lastChannel"`
+	NextFollowup     *string         `json:"nextFollowup"`
+	FollowupNote     string          `json:"followupNote"`
+	ReplyDismissed   *string         `json:"replyDismissed"`
+	Adoption         json.RawMessage `json:"adoption"`      // object or null
+	Engagement       json.RawMessage `json:"engagement"`    // object or null
+	Opportunities    []Opportunity   `json:"opportunities"` // open renewals, earliest close date first
+	Contacts         []contactItem   `json:"contacts"`      // the contact log, newest first
+}
+
+// rawOrNull returns stored JSON text as is, or JSON null when nothing is stored.
+func rawOrNull(s string) json.RawMessage {
+	if s == "" {
+		return json.RawMessage("null")
+	}
+	return json.RawMessage(s)
 }
 
 func strPtr(s string) *string { return &s }
@@ -219,23 +286,23 @@ func present(r row, asOf string) Account {
 	}
 	bucket := bucketFor(arr, days, autorenew, termEnd)
 
-	status := "Active"
+	status, inactiveRule := "Active", ""
 	var inactiveReason, inactiveSince *string
 	switch {
 	case !r.SourceActive:
-		status = "Inactive"
+		status, inactiveRule = "Inactive", "dropped"
 		inactiveReason = strPtr("Dropped from latest import (reassigned, or account no longer on file)")
 		inactiveSince = r.DroppedAt
 	case outcome == "Churned" || outcome == "New CSM":
 		status = "Inactive"
 		if outcome == "New CSM" {
-			inactiveReason = strPtr("Reassigned to a new CSM")
+			inactiveRule, inactiveReason = "reassigned", strPtr("Reassigned to a new CSM")
 		} else {
-			inactiveReason = strPtr("Manually marked churned by CSM")
+			inactiveRule, inactiveReason = "churned", strPtr("Manually marked churned by CSM")
 		}
 		inactiveSince = r.ContractUpdatedAt
 	case outcome != "Renewed" && arr == 0 && (days == nil || *days > 30):
-		status = "Inactive"
+		status, inactiveRule = "Inactive", "noArr"
 		inactiveReason = strPtr("Churned — $0 ARR, no renewal due within 30 days")
 	}
 
@@ -245,12 +312,29 @@ func present(r row, asOf string) Account {
 		AccountLink: r.AccountLink, AccountOwnerLink: r.AccountOwnerLink, SlackChannel: r.SlackChannel, RenewalManagerLink: r.RenewalManagerLink,
 		AccountOwner: r.AccountOwner, RenewalStatus: renewalStatus, RenewalManager: r.RenewalManager,
 		LastEmail: r.LastEmail, LastGong: r.LastGong,
-		Status: status, InactiveReason: inactiveReason, InactiveSince: inactiveSince,
+		Status: status, InactiveReason: inactiveReason, InactiveRule: inactiveRule, InactiveSince: inactiveSince,
 		Risk: r.Risk, Cadence: r.Cadence, Details: r.Details, MtmComments: r.MtmComments, Notes: r.Notes, NoteCount: len(r.Notes),
 		Contract:  contractInfo{r.ContractOutcome, r.ContractNewArr, r.ContractNewTermEnd, r.ContractNewAutorenew, r.ContractUpdatedAt},
 		Source:    sourceInfo{r.Arr, r.TermEnd, r.Autorenew, r.RenewalStatus, r.RenewalManager},
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		AiUpdatedAt: r.AiUpdatedAt, ManualUpdatedAt: r.ManualUpdatedAt,
+		AiUpdatedAt: r.AiUpdatedAt, ManualUpdatedAt: r.ManualUpdatedAt, SfUpdatedAt: r.SfUpdatedAt,
+		SfPushedAt: r.SfPushedAt, SfPushedWhat: r.SfPushedWhat,
+		SfID: r.SfID, PdArr: r.PdArr, Country: r.Country, Team: r.Team, ActiveSubdomains: r.ActiveSubdomains, Subdomain: r.Subdomain,
+		EwsM1: r.EwsM1, EwsM3: r.EwsM3, EwsM6: r.EwsM6, EwsAsOf: r.EwsAsOf,
+		LastGongMine: r.LastGongMine, LastEngDate: r.LastEngDate, LastEngType: r.LastEngType, LastEngSubject: r.LastEngSubject,
+		ContactStatus: r.ContactStatus, LastContact: r.LastContact, LastChannel: r.LastChannel,
+		NextFollowup: r.NextFollowup, FollowupNote: r.FollowupNote, ReplyDismissed: r.ReplyDismissed,
+		Adoption: rawOrNull(r.Adoption), Engagement: rawOrNull(r.Engagement),
+		Opportunities: r.Opps, Contacts: r.Contacts,
+	}
+	if a.SfID == "" {
+		a.SfID = sfIDFromLink(r.AccountLink)
+	}
+	if a.Opportunities == nil {
+		a.Opportunities = []Opportunity{} // JSON [] rather than null
+	}
+	if a.Contacts == nil {
+		a.Contacts = []contactItem{}
 	}
 	if len(a.Notes) == 0 {
 		a.Notes = []noteItem{} // JSON [] rather than null

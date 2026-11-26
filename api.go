@@ -145,6 +145,106 @@ func vOneOf(list []string) validator {
 	}
 }
 
+// vNum accepts any finite number (or numeric text), or null.
+func vNum(v any, k string) (any, error) {
+	switch x := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		s := strings.NewReplacer("$", "", ",", "", " ", "").Replace(x)
+		if s == "" {
+			return nil, nil
+		}
+		if n, err := strconv.ParseFloat(s, 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) {
+			return n, nil
+		}
+	case float64:
+		if !math.IsNaN(x) && !math.IsInf(x, 0) {
+			return x, nil
+		}
+	}
+	return nil, bad("%s must be a number or null", k)
+}
+
+// vCount accepts a whole number, 0 or more, or null.
+func vCount(v any, k string) (any, error) {
+	n, err := vNum(v, k)
+	if err != nil || n == nil {
+		return nil, err
+	}
+	if f := n.(float64); f >= 0 && f == math.Trunc(f) {
+		return int64(f), nil
+	}
+	return nil, bad("%s must be a whole number, 0 or more, or null", k)
+}
+
+var reStampDay = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}`)
+
+// vDay is vDate that also takes a Salesforce date-time ("2026-11-25T14:00:00.000+0000"), of
+// which it keeps the day.
+func vDay(v any, k string) (any, error) {
+	if s, ok := v.(string); ok {
+		if m := reStampDay.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
+			v = m[1]
+		}
+	}
+	return vDate(v, k)
+}
+
+// vSfID accepts "" or a 15 or 18 character Salesforce record id.
+func vSfID(v any, k string) (any, error) {
+	s, err := vText(18)(v, k)
+	if err != nil || s == "" {
+		return s, err
+	}
+	if !reSFIDStr.MatchString(s.(string)) {
+		return nil, bad("%s must be a 15 or 18 character Salesforce id", k)
+	}
+	return s, nil
+}
+
+// vGroup accepts an object (or null) whose keys all come from the list and whose values are
+// numbers, text, true/false, null or lists of text. It is stored as JSON text, "" when empty.
+func vGroup(keys []string) validator {
+	return func(v any, k string) (any, error) {
+		if v == nil {
+			return "", nil
+		}
+		obj, ok := v.(map[string]any)
+		if !ok {
+			return nil, bad("%s must be an object or null", k)
+		}
+		for name, val := range obj {
+			if !contains(keys, name) {
+				return nil, bad("Unknown field: %s.%s", k, name)
+			}
+			switch x := val.(type) {
+			case nil, bool, float64:
+			case string:
+				if len([]rune(x)) > 2000 {
+					return nil, bad("%s.%s must be at most 2000 characters", k, name)
+				}
+			case []any:
+				for _, item := range x {
+					if _, ok := item.(string); !ok || len(x) > 100 {
+						return nil, bad("%s.%s must be a list of up to 100 strings", k, name)
+					}
+				}
+			default:
+				return nil, bad("%s.%s must be a number, a string, true, false, null or a list of strings", k, name)
+			}
+		}
+		if len(obj) == 0 {
+			return "", nil
+		}
+		raw, err := json.Marshal(obj) // keys come out sorted, so equal objects give equal text
+		if err != nil {
+			return nil, bad("%s is not valid", k)
+		}
+		return string(raw), nil
+	}
+}
+
 func validStamp(s string) bool { _, err := time.Parse(time.RFC3339, s); return err == nil }
 
 // newNote is a note supplied in a request. ID is set when the item was copied from a GET
@@ -188,8 +288,25 @@ func vNotes(v any, k string) (any, error) {
 // readOnlyFields are computed by the server. They are ignored in request bodies, so an
 // account fetched with GET can be sent back unchanged; unknown names are still rejected.
 var readOnlyFields = []string{"id", "days", "bucketId", "bucketName", "termType", "fiscalQuarter", "status",
-	"inactiveReason", "inactiveSince", "lastEmailDaysAgo", "lastGongDaysAgo", "notesUpdatedAt", "noteCount",
-	"contract", "source", "createdAt", "updatedAt"}
+	"inactiveReason", "inactiveRule", "inactiveSince", "lastEmailDaysAgo", "lastGongDaysAgo", "notesUpdatedAt", "noteCount",
+	"contract", "source", "createdAt", "updatedAt", "contacts"}
+
+// The CSM's own tracking of an account (the Hernan view). Never sent to Salesforce.
+var (
+	contactStatuses = []string{"Not contacted", "Contacted", "Following up", "Active risk", "Healthy"}
+	contactChannels = []string{"Call", "Email", "Meeting", "Slack", "LinkedIn"}
+)
+
+// adoptionKeys are the plan and usage figures of an account, from its active PD_Data__c rows
+// in Salesforce. engagementKeys are email and call dates and counts. Both are stored as one
+// JSON object per account; the README says what each key means.
+var (
+	adoptionKeys = []string{"plan", "plans", "sub", "subs", "users", "users30", "contracted", "billable", "deployedPct",
+		"recv", "notRecv", "services", "unused", "schedules", "usedSched", "eps", "integ", "integN", "mobile", "sso",
+		"atta", "attr", "incMonth", "inc3m", "evEnt", "evUsed", "evPct", "readOnly", "support"}
+	engagementKeys = []string{"emailOutLast", "emailOutFirst", "emailOutCount", "emailInLast", "emailInFirst", "emailInCount",
+		"callLast", "callFirst", "callCount", "callGong", "callSf"}
+)
 
 type fieldDef struct {
 	col      string
@@ -244,7 +361,36 @@ var fields = map[string]fieldDef{
 		}
 		return s, nil
 	}},
+
+	// Added for the Hernan and Haroldo views.
+	"sfId":             {"sf_id", vSfID},
+	"pdArr":            {"pd_arr", vMoney(true)},
+	"country":          {"country", vText(200)},
+	"team":             {"team", vText(200)},
+	"activeSubdomains": {"active_subdomains", vCount},
+	"subdomain":        {"subdomain", vText(200)},
+	"ewsM1":            {"ews_m1", vNum},
+	"ewsM3":            {"ews_m3", vNum},
+	"ewsM6":            {"ews_m6", vNum},
+	"ewsAsOf":          {"ews_as_of", vDay},
+	"lastGongMine":     {"last_gong_mine", vDay},
+	"lastEngDate":      {"last_eng_date", vDay},
+	"lastEngType":      {"last_eng_type", vText(100)},
+	"lastEngSubject":   {"last_eng_subject", vText(500)},
+	"contactStatus":    {"contact_status", vOneOf(contactStatuses)},
+	"lastContact":      {"last_contact", vDate},
+	"lastChannel":      {"last_channel", vOneOf(contactChannels)},
+	"nextFollowup":     {"next_followup", vDate},
+	"followupNote":     {"followup_note", vText(120)},
+	"replyDismissed":   {"reply_dismissed", vDate},
+	"adoption":         {"adoption", vGroup(adoptionKeys)},
+	"engagement":       {"engagement", vGroup(engagementKeys)},
+	// The account's open renewals. Like "notes", they are rows of their own (see opps.go).
+	"opportunities": {"opportunities", vOpps},
 }
+
+// rowFields are stored outside the accounts table, so they never appear in its INSERT or UPDATE.
+var rowFields = []string{"notes", "opportunities"}
 
 var (
 	// sourceHeader is the header AI sends on its API writes so MiniCRM can
@@ -253,6 +399,9 @@ var (
 	sourceAI     = "ai"
 	// sourceLegacyAI is the value earlier scripts send; still accepted so they keep working.
 	sourceLegacyAI = "claude-code"
+	// sourceSF marks what MiniCRM itself read from Salesforce with the sf CLI (sfread.go). It
+	// is set by the server only: a request that sends it in the header is treated as a person's.
+	sourceSF = "salesforce"
 
 	// renewalFields are API field names whose change by a non-AI source counts as
 	// a manual renewal-field change.
@@ -324,6 +473,13 @@ func validateFields(body any, allowed []string) ([]fieldVal, error) {
 			}
 		}
 	}
+	// A Salesforce account link carries the account id; keep it as sfId unless one is given.
+	if l := findField(out, "accountLink"); l != nil && findField(out, "sfId") == nil && contains(allowed, "sfId") {
+		if id := sfIDFromLink(l.value.(string)); id != "" {
+			out = append(out, fieldVal{"sfId", "sf_id", id})
+			sort.Slice(out, func(i, j int) bool { return out[i].key < out[j].key })
+		}
+	}
 	return out, nil
 }
 
@@ -392,8 +548,64 @@ func (r row) col(c string) any {
 		return ptrStr(r.Cadence)
 	case "renewal_manager_override":
 		return ptrStr(r.RenewalManagerOverride)
+	case "renewal_manager": // the value from the source, written by an import or a Salesforce read
+		return r.RenewalManager
+	case "sf_id":
+		return r.SfID
+	case "pd_arr":
+		return ptrNum(r.PdArr)
+	case "country":
+		return r.Country
+	case "team":
+		return r.Team
+	case "active_subdomains":
+		if r.ActiveSubdomains == nil {
+			return nil
+		}
+		return *r.ActiveSubdomains
+	case "subdomain":
+		return r.Subdomain
+	case "ews_m1":
+		return ptrNum(r.EwsM1)
+	case "ews_m3":
+		return ptrNum(r.EwsM3)
+	case "ews_m6":
+		return ptrNum(r.EwsM6)
+	case "ews_as_of":
+		return ptrStr(r.EwsAsOf)
+	case "last_gong_mine":
+		return ptrStr(r.LastGongMine)
+	case "last_eng_date":
+		return ptrStr(r.LastEngDate)
+	case "last_eng_type":
+		return r.LastEngType
+	case "last_eng_subject":
+		return r.LastEngSubject
+	case "contact_status":
+		return ptrStr(r.ContactStatus)
+	case "last_contact":
+		return ptrStr(r.LastContact)
+	case "last_channel":
+		return ptrStr(r.LastChannel)
+	case "next_followup":
+		return ptrStr(r.NextFollowup)
+	case "followup_note":
+		return r.FollowupNote
+	case "reply_dismissed":
+		return ptrStr(r.ReplyDismissed)
+	case "adoption":
+		return r.Adoption
+	case "engagement":
+		return r.Engagement
 	}
 	return nil
+}
+
+func ptrNum(p *float64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }
 
 func sameValue(a, b any) bool {
@@ -460,7 +672,7 @@ func (a *App) createAccount(body any, source string) (row, error) {
 			vals = append(vals, ts)
 		}
 		for _, fv := range f {
-			if fv.key == "notes" { // stored as a row in the notes table, below
+			if contains(rowFields, fv.key) { // stored as rows of their own, below
 				continue
 			}
 			cols = append(cols, fv.col)
@@ -481,8 +693,13 @@ func (a *App) createAccount(body any, source string) (row, error) {
 			if err := addNotes(tx, out, n.value.([]newNote)); err != nil {
 				return err
 			}
-			out, err = getRow(tx, strconv.FormatInt(id, 10))
 		}
+		if o := findField(f, "opportunities"); o != nil {
+			if err := replaceOpps(tx, out, o.value.([]oppInput), source, sentTermEnd(f)); err != nil {
+				return err
+			}
+		}
+		out, err = getRow(tx, strconv.FormatInt(id, 10))
 		return err
 	})
 	return out, err
@@ -493,6 +710,17 @@ func (a *App) updateAccount(id string, body any, source string) (row, error) {
 	if err != nil {
 		return row{}, err
 	}
+	fromSF := source == sourceSF
+	if fromSF {
+		// Like an import: the renewal manager read from Salesforce is the source value, not a
+		// name typed here.
+		if rm := findField(f, "renewalManager"); rm != nil {
+			rm.col = "renewal_manager"
+			if rm.value == nil {
+				rm.value = ""
+			}
+		}
+	}
 	var out row
 	err = inTx(a.db, func(tx *sql.Tx) error {
 		cur, err := getRow(tx, id)
@@ -501,18 +729,19 @@ func (a *App) updateAccount(id string, body any, source string) (row, error) {
 		}
 		out = cur
 		var changes []fieldVal
+		var opps []oppInput
+		hasOpps := false
 		for _, fv := range f {
-			if fv.key == "notes" { // appends notes; never overwrites earlier ones
+			switch {
+			case fv.key == "notes": // appends notes; never overwrites earlier ones
 				if err := addNotes(tx, cur, fv.value.([]newNote)); err != nil {
 					return err
 				}
-			} else if !sameValue(cur.col(fv.col), fv.value) {
+			case fv.key == "opportunities":
+				opps, hasOpps = fv.value.([]oppInput), true
+			case !sameValue(cur.col(fv.col), fv.value):
 				changes = append(changes, fv)
 			}
-		}
-		if len(changes) == 0 {
-			out, err = getRow(tx, id)
-			return err
 		}
 		if n := findField(changes, "name"); n != nil {
 			if exists, err := nameExists(tx, n.value.(string)); err != nil {
@@ -521,32 +750,47 @@ func (a *App) updateAccount(id string, body any, source string) (row, error) {
 				return &httpError{409, fmt.Sprintf("Account %q already exists", n.value)}
 			}
 		}
-		ts := nowISO()
-		ai := isAISource(source)
-		var sets []string
-		var vals []any
-		for _, c := range changes {
-			sets = append(sets, c.col+" = ?")
-			vals = append(vals, c.value)
+		if len(changes) > 0 {
+			ts := nowISO()
+			ai := isAISource(source)
+			var sets []string
+			var vals []any
+			for _, c := range changes {
+				sets = append(sets, c.col+" = ?")
+				vals = append(vals, c.value)
+			}
+			if ai {
+				sets = append(sets, "ai_updated_at = ?")
+				vals = append(vals, ts)
+			} else if !fromSF && hasRenewalFields(changes) {
+				sets = append(sets, "manual_updated_at = ?")
+				vals = append(vals, ts)
+			}
+			// First edit of the MTM comments: what was there before is what Salesforce already has.
+			if findField(changes, "mtmComments") != nil && cur.MtmSyncedText == nil {
+				sets = append(sets, "mtm_synced_text = ?")
+				vals = append(vals, cur.MtmComments)
+			}
+			vals = append(vals, ts, cur.ID)
+			if _, err := tx.Exec("UPDATE accounts SET "+strings.Join(sets, ", ")+", updated_at = ? WHERE id = ?", vals...); err != nil {
+				return err
+			}
+			for _, c := range changes {
+				if err := logActivity(tx, cur.ID, cur.Name, c.key, cur.col(c.col), c.value); err != nil {
+					return err
+				}
+			}
 		}
-		if ai {
-			sets = append(sets, "ai_updated_at = ?")
-			vals = append(vals, ts)
-		} else if hasRenewalFields(changes) {
-			sets = append(sets, "manual_updated_at = ?")
-			vals = append(vals, ts)
+		// The renewals go last: the term end, AutoRenew and renewal status of the account follow
+		// the earliest one, whatever the same request says about those three fields. Only when
+		// no renewal has a term end does a term end sent in the request stand.
+		if hasOpps {
+			if err := replaceOpps(tx, cur, opps, source, sentTermEnd(f)); err != nil {
+				return err
+			}
 		}
-		// First edit of the MTM comments: what was there before is what Salesforce already has.
-		if findField(changes, "mtmComments") != nil && cur.MtmSyncedText == nil {
-			sets = append(sets, "mtm_synced_text = ?")
-			vals = append(vals, cur.MtmComments)
-		}
-		vals = append(vals, ts, cur.ID)
-		if _, err := tx.Exec("UPDATE accounts SET "+strings.Join(sets, ", ")+", updated_at = ? WHERE id = ?", vals...); err != nil {
-			return err
-		}
-		for _, c := range changes {
-			if err := logActivity(tx, cur.ID, cur.Name, c.key, cur.col(c.col), c.value); err != nil {
+		if fromSF { // read from Salesforce just now, whether or not anything differed
+			if _, err := tx.Exec("UPDATE accounts SET sf_updated_at = ? WHERE id = ?", nowISO(), cur.ID); err != nil {
 				return err
 			}
 		}
@@ -655,10 +899,13 @@ type importResult struct {
 	Total          int `json:"total"`
 }
 
-// importAccounts bulk-upserts by account name. Only the fields present in the body are
-// written, so a plain export of source fields leaves risk, cadence, details, notes and contract
-// updates alone, while a file from GET /api/export restores those too. Notes are added, never
-// removed. "buckets" in the body adds the rule buckets whose name does not exist yet.
+// importAccounts adds or updates many accounts at once. An account in the body is the stored
+// one with the same Salesforce id (sfId), else the one with the same name. Only the fields
+// present in the body are written, so a plain export of source fields leaves risk, cadence,
+// details, notes and contract updates alone, while a file from GET /api/export restores those
+// too. Notes and contact log entries are added, never removed. "buckets" in the body adds the
+// rule buckets whose name does not exist yet; "tasks", "views" and "settings" are what a
+// GET /api/export file carries besides.
 func (a *App) importAccounts(body any, source string) (importResult, error) {
 	var res importResult
 	list, isArray := body.([]any)
@@ -706,6 +953,11 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 			f = append(f, fieldVal{"contract", "contract_outcome", outcome}, fieldVal{"contract", "contract_new_arr", newArr},
 				fieldVal{"contract", "contract_new_term_end", newTermEnd}, fieldVal{"contract", "contract_new_autorenew", newAutorenew},
 				fieldVal{"contract", "contract_updated_at", updatedAt})
+		}
+		if raw, ok := acct["contacts"]; ok && err == nil {
+			var list []contactItem
+			list, err = parseContacts(raw)
+			f = append(f, fieldVal{"contacts", "contacts", list})
 		}
 		if err != nil {
 			return res, bad("accounts[%d]: %s", i, err.Error())
@@ -759,14 +1011,36 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 	err := inTx(a.db, func(tx *sql.Tx) error {
 		ts := nowISO()
 		seen := map[string]bool{}
-		for _, f := range parsed {
+		kept := map[int64]bool{}
+		for i, f := range parsed {
 			name := findField(f, "name").value.(string)
 			if seen[name] {
 				return bad("Duplicate account name in import: %s", name)
 			}
 			seen[name] = true
+			// The same account is the one with the same Salesforce id, else the same name.
+			sfID := ""
+			if s := findField(f, "sfId"); s != nil {
+				sfID = s.value.(string)
+			}
 			var id int64
-			err := tx.QueryRow("SELECT id FROM accounts WHERE name = ?", name).Scan(&id)
+			var oldName, oldSfID string
+			err := sql.ErrNoRows
+			if sfID != "" {
+				err = tx.QueryRow("SELECT id, name, sf_id FROM accounts WHERE sf_id != '' AND substr(sf_id, 1, 15) = substr(?, 1, 15)", sfID).Scan(&id, &oldName, &oldSfID)
+			}
+			if err == sql.ErrNoRows {
+				err = tx.QueryRow("SELECT id, name, sf_id FROM accounts WHERE name = ?", name).Scan(&id, &oldName, &oldSfID)
+				if err == nil && sfID != "" && oldSfID != "" {
+					return bad("accounts[%d]: two different Salesforce accounts are named %q, and names must be unique here", i, name)
+				}
+			} else if err == nil && oldName != name {
+				if exists, err := nameExists(tx, name); err != nil {
+					return err
+				} else if exists {
+					return bad("accounts[%d]: another account is already named %q", i, name)
+				}
+			}
 			if err != nil && err != sql.ErrNoRows {
 				return err
 			}
@@ -774,7 +1048,7 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 				var sets []string
 				var vals []any
 				for _, fv := range f {
-					if fv.key == "notes" { // rows in the notes table, below
+					if contains(rowFields, fv.key) || fv.key == "contacts" { // rows of their own, below
 						continue
 					}
 					sets = append(sets, fv.col+" = ?")
@@ -803,7 +1077,7 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 					vals = append(vals, ts)
 				}
 				for _, fv := range f {
-					if fv.key == "notes" {
+					if contains(rowFields, fv.key) || fv.key == "contacts" {
 						continue
 					}
 					cols = append(cols, fv.col)
@@ -815,6 +1089,28 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 				}
 				id, _ = ins.LastInsertId()
 				res.Created++
+			}
+			kept[id] = true
+			if of := findField(f, "opportunities"); of != nil {
+				acct, err := getRow(tx, strconv.FormatInt(id, 10))
+				if err != nil {
+					return err
+				}
+				if err := replaceOpps(tx, acct, of.value.([]oppInput), source, sentTermEnd(f)); err != nil {
+					return err
+				}
+			}
+			// The contact log of an export file: add the entries this account does not have yet.
+			if cf := findField(f, "contacts"); cf != nil {
+				list := cf.value.([]contactItem)
+				for j := len(list) - 1; j >= 0; j-- {
+					c := list[j]
+					if _, err := tx.Exec(`INSERT INTO contacts(account_id, date, channel, status, note, created_at) SELECT ?, ?, ?, ?, ?, ?
+						WHERE NOT EXISTS (SELECT 1 FROM contacts WHERE account_id = ? AND date = ? AND channel = ? AND status = ? AND note = ?)`,
+						id, c.Date, c.Channel, c.Status, c.Note, firstNonEmpty(c.CreatedAt, ts), id, c.Date, c.Channel, c.Status, c.Note); err != nil {
+						return err
+					}
+				}
 			}
 			// Notes are newest first in the file; add the ones this account does not have yet,
 			// oldest first, keeping their original time when the file gives one.
@@ -831,19 +1127,18 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 			}
 		}
 		if markMissing {
-			rows, err := tx.Query("SELECT id, name FROM accounts WHERE source_active = 1")
+			rows, err := tx.Query("SELECT id FROM accounts WHERE source_active = 1")
 			if err != nil {
 				return err
 			}
 			var missing []int64
 			for rows.Next() {
 				var id int64
-				var name string
-				if err := rows.Scan(&id, &name); err != nil {
+				if err := rows.Scan(&id); err != nil {
 					rows.Close()
 					return err
 				}
-				if !seen[name] {
+				if !kept[id] {
 					missing = append(missing, id)
 				}
 			}
@@ -860,10 +1155,51 @@ func (a *App) importAccounts(body any, source string) (importResult, error) {
 				return err
 			}
 		}
+		// Several accounts written by the AI in one go: the last update of the book by the AI.
+		if isAISource(source) && len(parsed) > 1 {
+			if err := setMark(tx, markAIBook, updateMark{At: nowISO(), Accounts: len(parsed)}); err != nil {
+				return err
+			}
+		}
 		return logActivity(tx, 0, "", "import", nil,
 			fmt.Sprintf("%d created, %d updated, %d marked inactive", res.Created, res.Updated, res.MarkedInactive))
 	})
-	return res, err
+	if err != nil {
+		return res, err
+	}
+	// What a GET /api/export file carries besides accounts and buckets.
+	if list, ok := obj["tasks"].([]any); ok && len(list) > 0 {
+		if _, err := a.importTasks(map[string]any{"tasks": list}); err != nil {
+			return res, err
+		}
+	}
+	if list, ok := obj["views"].([]any); ok {
+		for i, item := range list {
+			if _, err := a.saveView(0, item, true); err != nil {
+				return res, bad("views[%d]: %s", i, err.Error())
+			}
+		}
+	}
+	// The file may be a teammate's. So its settings never say who you are, and the others
+	// (thresholds, radar, health check sources) only fill in what is not set here.
+	if s, ok := obj["settings"].(map[string]any); ok {
+		cur, err := a.settings()
+		if err != nil {
+			return res, err
+		}
+		fresh := map[string]any{}
+		for k, v := range s {
+			if v != nil && cur[k] == nil && contains(settingKeys, k) && !contains(personalSettings, k) {
+				fresh[k] = v
+			}
+		}
+		if len(fresh) > 0 {
+			if _, err := a.updateSettings(fresh); err != nil {
+				return res, err
+			}
+		}
+	}
+	return res, nil
 }
 
 func firstNonEmpty(a, b string) string {
@@ -896,6 +1232,13 @@ func (a *App) exportData() (map[string]any, error) {
 			"renewalManager": p.RenewalManager, "renewalManagerLink": r.RenewalManagerLink,
 			"lastEmail": r.LastEmail, "lastGong": r.LastGong, "risk": r.Risk, "cadence": r.Cadence,
 			"details": r.Details, "mtmComments": r.MtmComments, "notes": notes, "contract": p.Contract,
+			"sfId": r.SfID, "pdArr": r.PdArr, "country": r.Country, "team": r.Team, "activeSubdomains": r.ActiveSubdomains,
+			"subdomain": r.Subdomain, "ewsM1": r.EwsM1, "ewsM3": r.EwsM3, "ewsM6": r.EwsM6, "ewsAsOf": r.EwsAsOf,
+			"lastGongMine": r.LastGongMine, "lastEngDate": r.LastEngDate, "lastEngType": r.LastEngType, "lastEngSubject": r.LastEngSubject,
+			"contactStatus": r.ContactStatus, "lastContact": r.LastContact, "lastChannel": r.LastChannel,
+			"nextFollowup": r.NextFollowup, "followupNote": r.FollowupNote, "replyDismissed": r.ReplyDismissed,
+			"adoption": p.Adoption, "engagement": p.Engagement,
+			"opportunities": exportOpps(r.Opps), "contacts": exportContacts(r.Contacts),
 		})
 	}
 	buckets := []bucket{}
@@ -904,8 +1247,20 @@ func (a *App) exportData() (map[string]any, error) {
 			buckets = append(buckets, b)
 		}
 	}
+	tasks, err := a.exportTasks()
+	if err != nil {
+		return nil, err
+	}
+	views, err := a.exportViews()
+	if err != nil {
+		return nil, err
+	}
+	settings, err := a.settings()
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"app": "minicrm", "exportedAt": nowISO(), "markMissingInactive": false,
-		"buckets": buckets, "accounts": accounts}, nil
+		"buckets": buckets, "accounts": accounts, "tasks": tasks, "views": views, "settings": settings}, nil
 }
 
 // ---------------------------------------------------------------- querying
@@ -1262,6 +1617,9 @@ func (a *App) meta(items []Account, asOf string) (map[string]any, error) {
 		"buckets": bucketInfos(), "cadenceOptions": cadenceOptions, "renewalStatuses": append(append([]string{}, renewalStatuses...), uniqSorted(otherStatuses)...),
 		"contractOutcomes": contractOutcomes, "accountOwners": uniqSorted(owners), "renewalManagers": uniqSorted(managers),
 		"fiscalQuarters": quarters, "sortKeys": sortKeys,
+		"contactStatuses": contactStatuses, "contactChannels": contactChannels, "renewalTypes": renewalTypes,
+		"taskKinds": taskKinds, "taskSources": taskSources, "taskStatuses": ownStatuses, "feedKinds": feedKinds,
+		"sfSync": !sfSyncOff(),
 	}, nil
 }
 
@@ -1274,7 +1632,7 @@ var endpoints = [][3]string{
 	{"GET", "/api/accounts", "List accounts — filter, sort, paginate"},
 	{"POST", "/api/accounts", "Create an account; \"name\" is required and may be \"[Name](https://…)\" to set accountLink too"},
 	{"GET", "/api/accounts/:id", "Get one account, including all of its notes"},
-	{"PATCH", "/api/accounts/:id", "Update account fields (risk, cadence, details, mtmComments, names and their links, slackChannel, arr, termEnd, ews as a number, …); \"notes\" adds a note"},
+	{"PATCH", "/api/accounts/:id", "Update account fields (risk, cadence, details, mtmComments, names and their links, slackChannel, arr, termEnd, ews as a number, …); \"notes\" adds a note; \"opportunities\" replaces the account's list of open renewals"},
 	{"DELETE", "/api/accounts/:id", "Delete an account"},
 	{"PUT", "/api/accounts/:id/contract", "Record a contract outcome: Renewed / Churned / New CSM / null to clear"},
 	{"GET", "/api/accounts/:id/activity", "Change history for one account"},
@@ -1284,8 +1642,8 @@ var endpoints = [][3]string{
 	{"DELETE", "/api/accounts/:id/notes/:noteId", "Delete one note"},
 	{"GET", "/api/notes", "Every note across all accounts, newest first"},
 	{"GET", "/api/activity", "Change history across all accounts"},
-	{"GET", "/api/export", "Everything in one JSON file: accounts with notes and contract updates, and the buckets"},
-	{"POST", "/api/import", "Bulk upsert accounts by name, from a source export or from a GET /api/export file"},
+	{"GET", "/api/export", "Everything in one JSON file: accounts with their notes, contract updates, open renewals and contact log, plus the buckets, tasks, saved views and settings"},
+	{"POST", "/api/import", "Add or update many accounts at once, matched by Salesforce id (sfId) and then by name, from a list of accounts or from a GET /api/export file. Accounts missing from the list become inactive unless \"markMissingInactive\" is false"},
 	{"GET", "/api/buckets", "All buckets with their ids and conditions, in evaluation order"},
 	{"POST", "/api/buckets", "Create a bucket: name, conditions, optional color, description and position"},
 	{"GET", "/api/buckets/:id", "Get one bucket"},
@@ -1295,9 +1653,30 @@ var endpoints = [][3]string{
 	{"GET", "/api/keys", "API keys (names and prefixes only) and whether a key is required"},
 	{"POST", "/api/keys", "Create an API key: { \"name\": \"...\" }. The key is returned once"},
 	{"DELETE", "/api/keys/:id", "Revoke an API key"},
+	{"POST", "/api/accounts/:id/contacts", "Add an entry to the account's contact log: { \"date\", \"channel\", \"status\", \"note\" }"},
+	{"DELETE", "/api/accounts/:id/contacts/:contactId", "Delete one contact log entry"},
+	{"PATCH", "/api/opportunities/:id", "Change an open renewal. A person may edit riskMostLikely, riskBest, riskWorst, renewalStatus and csgNotes; they are written to Salesforce first (sf CLI). ?force=1 overwrites a newer Salesforce value"},
+	{"GET", "/api/tasks", "Every task: Salesforce tasks, the CSM's own, candidates and discarded ones"},
+	{"POST", "/api/tasks", "Add a task: \"title\" is required; kind, source, due, accountId or accountName are optional"},
+	{"POST", "/api/tasks/import", "Upsert tasks by extId: { \"tasks\": [...], \"replaceSalesforce\": true } also removes Salesforce tasks that are not in the list"},
+	{"PATCH", "/api/tasks/:id", "Change a task. A person's status and comments on a Salesforce task are written to Salesforce first (sf CLI). ?force=1 overwrites a newer Salesforce value"},
+	{"DELETE", "/api/tasks/:id", "Delete one of the CSM's own tasks"},
+	{"GET", "/api/feed", "Meetings, calls, mail and Slack waiting for a reply, and when each kind was last loaded"},
+	{"PUT", "/api/feed/:kind", "Replace one kind (meeting, call, waiting, slack): { \"items\": [...] }"},
+	{"PATCH", "/api/feed/:id", "Mark a feed item done or not: { \"done\": true }"},
+	{"GET", "/api/views", "Saved views made in the view builder"},
+	{"POST", "/api/views", "Save a view: { \"name\": \"...\", \"config\": { ... } }"},
+	{"PATCH", "/api/views/:id", "Rename a saved view or change its config"},
+	{"DELETE", "/api/views/:id", "Delete a saved view"},
+	{"GET", "/api/settings", "Settings the views share: csmName, csmEmail, csmInitials, arrThreshold, radar, healthSources"},
+	{"PATCH", "/api/settings", "Change settings; null clears one"},
+	{"GET", "/api/sf/picklists", "Renewal statuses and task statuses for the edit boxes. ?refresh=1 reads them from Salesforce (sf CLI)"},
+	{"POST", "/api/sf/update", "Read the accounts from Salesforce with the sf CLI and update them here. Body {} for every active account with a Salesforce id, or { accountId } for one. Nothing is written to Salesforce"},
+	{"GET", "/api/updates", "When data last changed, who did it and which way it moved: read from Salesforce by MiniCRM, written by the AI, a person's change written to Salesforce, and a person's change of a renewal value kept here; for the whole book and for the last single account"},
 }
 
-var resources = []string{"health", "meta", "summary", "accounts", "notes", "activity", "import", "export", "buckets", "keys"}
+var resources = []string{"health", "meta", "summary", "accounts", "notes", "activity", "import", "export", "buckets", "keys",
+	"opportunities", "tasks", "feed", "views", "settings", "sf", "updates"}
 
 const maxBody = 10 << 20
 
@@ -1367,6 +1746,11 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sendJSON(w, he.status, map[string]string{"error": he.msg})
 			return
 		}
+		var ce *conflictError
+		if errors.As(err, &ce) { // Salesforce holds something newer: say what, so the page can show it
+			sendJSON(w, 409, map[string]any{"error": ce.msg, "conflict": true, "current": ce.current})
+			return
+		}
 		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
 		sendJSON(w, 500, map[string]string{"error": "Internal server error"})
 		return
@@ -1407,6 +1791,9 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) (int, any, error) {
 	}
 	if !a.authorised(r) {
 		return 0, nil, &httpError{401, `Missing or invalid API key (send the header "MiniCRM-X-Key: <key>")`}
+	}
+	if r.Header.Get(sourceHeader) == sourceSF { // only the server itself reads Salesforce
+		r.Header.Del(sourceHeader)
 	}
 
 	switch {
@@ -1492,6 +1879,11 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) (int, any, error) {
 						a.setMTMSynced(row.ID, row.MtmComments)
 					} else {
 						acct.MtmSync = a.syncMTM(row)
+						if pushed(acct.MtmSync) { // the answer says when the entry went to Salesforce
+							if fresh, err := getRow(a.db, id); err == nil {
+								acct.SfPushedAt, acct.SfPushedWhat = fresh.SfPushedAt, fresh.SfPushedWhat
+							}
+						}
 					}
 				}
 			}
@@ -1507,6 +1899,13 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) (int, any, error) {
 				}
 				if _, err := tx.Exec("DELETE FROM notes WHERE account_id = ?", row.ID); err != nil {
 					return err
+				}
+				// Its renewals and contact log go with it; tasks and feed items stay, unlinked.
+				for _, stmt := range []string{"DELETE FROM opportunities WHERE account_id = ?", "DELETE FROM contacts WHERE account_id = ?",
+					"UPDATE tasks SET account_id = NULL WHERE account_id = ?", "UPDATE feed SET account_id = NULL WHERE account_id = ?"} {
+					if _, err := tx.Exec(stmt, row.ID); err != nil {
+						return err
+					}
 				}
 				return logActivity(tx, row.ID, row.Name, "deleted", row.Name, nil)
 			})
@@ -1597,7 +1996,159 @@ func (a *App) route(w http.ResponseWriter, r *http.Request) (int, any, error) {
 			}
 			items, err := a.activity("WHERE account_id = ? ORDER BY id DESC", row.ID)
 			return 200, map[string]any{"items": items}, err
+		case sub == "contacts" && part(3) == "" && m == "POST":
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			row, err := a.addContact(id, body)
+			if err != nil {
+				return 0, nil, err
+			}
+			return 201, present(row, asOf), nil
+		case sub == "contacts" && part(3) != "" && m == "DELETE":
+			row, err := a.deleteContact(id, part(3))
+			if err != nil {
+				return 0, nil, err
+			}
+			return 200, present(row, asOf), nil
 		}
+
+	case resource == "opportunities" && id != "" && sub == "" && m == "PATCH":
+		body, err := readBody(w, r)
+		if err != nil {
+			return 0, nil, err
+		}
+		opp, err := a.updateOpp(id, body, r.Header.Get(sourceHeader), q.Get("force") == "1")
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, opp, nil
+
+	case resource == "tasks":
+		switch {
+		case id == "" && m == "GET":
+			items, err := listTasks(a.db, "")
+			return 200, map[string]any{"total": len(items), "items": items}, err
+		case id == "" && m == "POST":
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			task, err := a.createTask(body)
+			if err != nil {
+				return 0, nil, err
+			}
+			return 201, task, nil
+		case id == "import" && sub == "" && m == "POST":
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			res, err := a.importTasks(body)
+			return 200, res, err
+		case id != "" && sub == "" && m == "PATCH":
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			task, gone, err := a.updateTask(id, body, r.Header.Get(sourceHeader), q.Get("force") == "1")
+			if err != nil {
+				return 0, nil, err
+			}
+			return 200, map[string]any{"task": task, "removed": gone}, nil
+		case id != "" && sub == "" && m == "DELETE":
+			return 204, nil, a.deleteTask(id)
+		}
+
+	case resource == "feed":
+		switch {
+		case id == "" && m == "GET":
+			feed, err := a.feed()
+			return 200, feed, err
+		case id != "" && sub == "" && m == "PUT":
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			res, err := a.replaceFeed(id, body)
+			return 200, res, err
+		case id != "" && sub == "" && m == "PATCH":
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			item, err := a.markFeed(id, body)
+			return 200, item, err
+		}
+
+	case resource == "views":
+		switch {
+		case id == "" && m == "GET":
+			items, err := listViews(a.db)
+			return 200, map[string]any{"items": items}, err
+		case id == "" && m == "POST":
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			view, err := a.saveView(0, body, false)
+			if err != nil {
+				return 0, nil, err
+			}
+			return 201, view, nil
+		case id != "" && sub == "" && (m == "PATCH" || m == "DELETE"):
+			vid, err := parseID(id, "View")
+			if err != nil {
+				return 0, nil, err
+			}
+			if m == "DELETE" {
+				return 204, nil, a.deleteView(vid)
+			}
+			body, err := readBody(w, r)
+			if err != nil {
+				return 0, nil, err
+			}
+			view, err := a.saveView(vid, body, false)
+			return 200, view, err
+		}
+
+	case resource == "settings" && id == "" && m == "GET":
+		s, err := a.settings()
+		return 200, s, err
+	case resource == "settings" && id == "" && m == "PATCH":
+		body, err := readBody(w, r)
+		if err != nil {
+			return 0, nil, err
+		}
+		obj, _ := body.(map[string]any)
+		s, err := a.updateSettings(obj)
+		return 200, s, err
+
+	case resource == "sf" && id == "picklists" && sub == "" && m == "GET":
+		p, err := a.picklists(q.Get("refresh") == "1")
+		return 200, p, err
+
+	case resource == "sf" && id == "update" && sub == "" && m == "POST":
+		// Reading a whole book takes many sf calls: give this one request more time than the
+		// server's usual limit.
+		rc := http.NewResponseController(w)
+		limit := time.Now().Add(sfUpdateLimit)
+		_ = rc.SetReadDeadline(limit)
+		_ = rc.SetWriteDeadline(limit)
+		body, err := readBody(w, r)
+		if err != nil {
+			return 0, nil, err
+		}
+		res, err := a.sfUpdate(body)
+		if err != nil {
+			return 0, nil, err
+		}
+		return 200, res, nil
+
+	case resource == "updates" && id == "" && m == "GET":
+		u, err := a.lastUpdates()
+		return 200, u, err
 
 	case resource == "notes" && m == "GET":
 		asOf, err := a.asOfDate(q)

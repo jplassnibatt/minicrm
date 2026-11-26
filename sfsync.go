@@ -68,7 +68,10 @@ func findSF() string {
 	return ""
 }
 
-func runSF(args ...string) ([]byte, error) {
+func runSF(args ...string) ([]byte, error) { return runSFFor(20*time.Second, args...) }
+
+// runSFFor runs one sf command, giving it at most the given time.
+func runSFFor(limit time.Duration, args ...string) ([]byte, error) {
 	bin := findSF()
 	if bin == "" {
 		return nil, errors.New("the sf CLI was not found (install it, or set MINICRM_SF_BIN)")
@@ -76,7 +79,7 @@ func runSF(args ...string) ([]byte, error) {
 	if org := os.Getenv("MINICRM_SF_ORG"); org != "" {
 		args = append(args, "--target-org", org)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	var out, errb bytes.Buffer
 	cmd := exec.CommandContext(ctx, bin, args...)
@@ -261,6 +264,9 @@ func (a *App) syncMTM(r row) *mtmSyncResult {
 		return fail("%v", err)
 	}
 	a.setMTMSynced(r.ID, cur)
+	if err := markPushed(a.db, r.ID, r.Name, pushedMTM); err != nil {
+		log.Printf("recording the Salesforce write for account %d: %v", r.ID, err)
+	}
 	logActivity(a.db, r.ID, r.Name, "mtmSync", nil, fmt.Sprintf("Updated Salesforce record %s, new entry added at the %s: %s", recordID, where, added))
 	lines := []string{"Successfully updated record: " + recordID + ".", "New entry added at the " + where + " of MTM Comments (now " + fmt.Sprint(len([]rune(next))) + " characters)."}
 	if status != "" {

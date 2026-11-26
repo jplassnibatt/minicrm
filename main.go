@@ -51,6 +51,16 @@ func main() {
 		fmt.Println(version)
 		return
 	}
+	// Tries the sf login and every query of "Update from Salesforce" with ids no record has,
+	// so nothing is read. It does not open the database.
+	if len(os.Args) > 1 && os.Args[1] == "sf-check" {
+		if n := sfCheck(os.Stdout); n > 0 {
+			fmt.Printf("%d failed. The update leaves out the parts that fail.\n", n)
+			os.Exit(1)
+		}
+		fmt.Println("Everything the update reads from Salesforce is in place.")
+		return
+	}
 	log.SetFlags(log.LstdFlags)
 	dbPath := env("DB_PATH", defaultDBPath())
 	db, err := openDB(dbPath)
@@ -78,7 +88,7 @@ func main() {
 			fmt.Printf("Removed %d API key(s). Restart the server; the API is open again unless MINICRM_APIKEY is set.\n", n)
 			return
 		default:
-			fmt.Fprintf(os.Stderr, "Unknown command %q. Run with no arguments to start the server, or: keys-reset\n", os.Args[1])
+			fmt.Fprintf(os.Stderr, "Unknown command %q. Run with no arguments to start the server, or: keys-reset, sf-check, version\n", os.Args[1])
 			os.Exit(2)
 		}
 	}

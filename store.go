@@ -87,13 +87,133 @@ CREATE TABLE IF NOT EXISTS api_keys (
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS opportunities (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL,
+  sf_id TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT '',
+  stage TEXT NOT NULL DEFAULT '',
+  close_date TEXT,
+  term_end TEXT,
+  term_type TEXT NOT NULL DEFAULT '',
+  autorenew INTEGER,
+  subdomain TEXT NOT NULL DEFAULT '',
+  renewal_rep TEXT NOT NULL DEFAULT '',
+  renewal_rep_manager TEXT NOT NULL DEFAULT '',
+  renewal_amount REAL,
+  risk_most_likely REAL,
+  risk_best REAL,
+  risk_worst REAL,
+  renewal_status TEXT NOT NULL DEFAULT '',
+  csg_notes TEXT NOT NULL DEFAULT '',
+  next_step TEXT NOT NULL DEFAULT '',
+  next_step_date TEXT,
+  current_status TEXT NOT NULL DEFAULT '',
+  current_status_date TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS opportunities_account ON opportunities(account_id);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ext_id TEXT NOT NULL UNIQUE,
+  account_id INTEGER,
+  account_sf_id TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'customer',
+  source TEXT NOT NULL DEFAULT 'Other',
+  state TEXT NOT NULL DEFAULT 'task',
+  status TEXT NOT NULL DEFAULT '',
+  priority TEXT NOT NULL DEFAULT '',
+  due TEXT,
+  comments TEXT NOT NULL DEFAULT '',
+  type TEXT NOT NULL DEFAULT '',
+  related TEXT NOT NULL DEFAULT '',
+  closed INTEGER NOT NULL DEFAULT 0,
+  discarded_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feed (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL,
+  ext_id TEXT NOT NULL,
+  account_id INTEGER,
+  account_sf_id TEXT NOT NULL DEFAULT '',
+  account_name TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  starts_at TEXT,
+  ends_at TEXT,
+  url TEXT NOT NULL DEFAULT '',
+  who TEXT NOT NULL DEFAULT '',
+  channel TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL DEFAULT '',
+  extra TEXT NOT NULL DEFAULT '',
+  done_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(kind, ext_id)
+);
+CREATE TABLE IF NOT EXISTS contacts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS contacts_account ON contacts(account_id);
+CREATE TABLE IF NOT EXISTS views (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  config TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
 `
+
+// addedColumns are the account columns the Hernan and Haroldo views brought in, with their
+// SQL types. They are added to every database on open (new ones included), so the accounts
+// table above stays as the first release made it.
+var addedColumns = [][2]string{
+	{"sf_id", "TEXT NOT NULL DEFAULT ''"},
+	{"pd_arr", "REAL"},
+	{"country", "TEXT NOT NULL DEFAULT ''"},
+	{"team", "TEXT NOT NULL DEFAULT ''"},
+	{"active_subdomains", "INTEGER"},
+	{"subdomain", "TEXT NOT NULL DEFAULT ''"},
+	{"ews_m1", "REAL"},
+	{"ews_m3", "REAL"},
+	{"ews_m6", "REAL"},
+	{"ews_as_of", "TEXT"},
+	{"last_gong_mine", "TEXT"},
+	{"last_eng_date", "TEXT"},
+	{"last_eng_type", "TEXT NOT NULL DEFAULT ''"},
+	{"last_eng_subject", "TEXT NOT NULL DEFAULT ''"},
+	{"contact_status", "TEXT"},
+	{"last_contact", "TEXT"},
+	{"last_channel", "TEXT"},
+	{"next_followup", "TEXT"},
+	{"followup_note", "TEXT NOT NULL DEFAULT ''"},
+	{"reply_dismissed", "TEXT"},
+	{"adoption", "TEXT NOT NULL DEFAULT ''"},
+	{"engagement", "TEXT NOT NULL DEFAULT ''"},
+	{"sf_updated_at", "TEXT"}, // last time the account was read from Salesforce with the sf CLI
+	{"sf_pushed_at", "TEXT"},  // last time a change typed here was written to Salesforce
+	{"sf_pushed_what", "TEXT NOT NULL DEFAULT ''"},
+}
 
 const accountCols = `id, name, arr, term_end, autorenew, account_owner, renewal_status, ews, renewal_manager,
   last_email, last_gong, source_active, dropped_at, risk, cadence,
   renewal_manager_override, contract_outcome, contract_new_arr, contract_new_term_end,
   contract_new_autorenew, contract_updated_at, created_at, updated_at, ai_updated_at, manual_updated_at,
-  account_link, account_owner_link, slack_channel, details, renewal_manager_link, mtm_comments, mtm_synced_text`
+  account_link, account_owner_link, slack_channel, details, renewal_manager_link, mtm_comments, mtm_synced_text,
+  sf_id, pd_arr, country, team, active_subdomains, subdomain, ews_m1, ews_m3, ews_m6, ews_as_of,
+  last_gong_mine, last_eng_date, last_eng_type, last_eng_subject,
+  contact_status, last_contact, last_channel, next_followup, followup_note, reply_dismissed,
+  adoption, engagement, sf_updated_at, sf_pushed_at, sf_pushed_what`
 
 // querier is satisfied by both *sql.DB and *sql.Tx.
 type querier interface {
@@ -147,11 +267,60 @@ func openDB(path string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("adding column mtm_synced_text: %w", err)
 	}
+	for _, c := range addedColumns {
+		if _, err := db.Exec("ALTER TABLE accounts ADD COLUMN " + c[0] + " " + c[1]); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			db.Close()
+			return nil, fmt.Errorf("adding column %s: %w", c[0], err)
+		}
+	}
+	if err := backfillSfIDs(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("reading Salesforce ids from account links: %w", err)
+	}
 	if err := seedSystemBuckets(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("creating built-in buckets: %w", err)
 	}
 	return db, nil
+}
+
+// sfIDFromLink returns the Salesforce record id inside a Lightning link, or "".
+func sfIDFromLink(link string) string {
+	if m := reSFAcct.FindStringSubmatch(link); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// backfillSfIDs fills sf_id from the Salesforce link on accounts saved before the column
+// existed, so opportunities and tasks can be matched to them by id.
+func backfillSfIDs(db *sql.DB) error {
+	rows, err := db.Query("SELECT id, account_link FROM accounts WHERE sf_id = '' AND account_link != ''")
+	if err != nil {
+		return err
+	}
+	found := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var link string
+		if err := rows.Scan(&id, &link); err != nil {
+			rows.Close()
+			return err
+		}
+		if sf := sfIDFromLink(link); sf != "" {
+			found[id] = sf
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, sf := range found {
+		if _, err := db.Exec("UPDATE accounts SET sf_id = ? WHERE id = ?", sf, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type scanner interface{ Scan(dest ...any) error }
@@ -164,7 +333,11 @@ func scanRow(s scanner) (row, error) {
 		&r.ContractNewArr, &r.ContractNewTermEnd, &r.ContractNewAutorenew, &r.ContractUpdatedAt,
 		&r.CreatedAt, &r.UpdatedAt,
 		&r.AiUpdatedAt, &r.ManualUpdatedAt,
-		&r.AccountLink, &r.AccountOwnerLink, &r.SlackChannel, &r.Details, &r.RenewalManagerLink, &r.MtmComments, &r.MtmSyncedText)
+		&r.AccountLink, &r.AccountOwnerLink, &r.SlackChannel, &r.Details, &r.RenewalManagerLink, &r.MtmComments, &r.MtmSyncedText,
+		&r.SfID, &r.PdArr, &r.Country, &r.Team, &r.ActiveSubdomains, &r.Subdomain, &r.EwsM1, &r.EwsM3, &r.EwsM6, &r.EwsAsOf,
+		&r.LastGongMine, &r.LastEngDate, &r.LastEngType, &r.LastEngSubject,
+		&r.ContactStatus, &r.LastContact, &r.LastChannel, &r.NextFollowup, &r.FollowupNote, &r.ReplyDismissed,
+		&r.Adoption, &r.Engagement, &r.SfUpdatedAt, &r.SfPushedAt, &r.SfPushedWhat)
 	return r, err
 }
 
@@ -194,8 +367,26 @@ func allRows(q querier) ([]row, error) {
 	for _, n := range notes {
 		byAccount[n.AccountID] = append(byAccount[n.AccountID], n)
 	}
+	opps, err := listOpps(q, "")
+	if err != nil {
+		return nil, err
+	}
+	oppsByAccount := map[int64][]Opportunity{}
+	for _, o := range opps {
+		oppsByAccount[o.AccountID] = append(oppsByAccount[o.AccountID], o)
+	}
+	contacts, err := listContacts(q, 0)
+	if err != nil {
+		return nil, err
+	}
+	contactsByAccount := map[int64][]contactItem{}
+	for _, c := range contacts {
+		contactsByAccount[c.AccountID] = append(contactsByAccount[c.AccountID], c)
+	}
 	for i := range out {
 		out[i].Notes = byAccount[out[i].ID]
+		out[i].Opps = oppsByAccount[out[i].ID]
+		out[i].Contacts = contactsByAccount[out[i].ID]
 	}
 	return out, nil
 }
@@ -243,7 +434,13 @@ func getRow(q querier, id string) (row, error) {
 	if err == nil && n >= 0 {
 		r, err := scanRow(q.QueryRow("SELECT "+accountCols+" FROM accounts WHERE id = ?", n))
 		if err == nil {
-			r.Notes, err = listNotes(q, "WHERE account_id = ? ORDER BY id DESC", r.ID)
+			if r.Notes, err = listNotes(q, "WHERE account_id = ? ORDER BY id DESC", r.ID); err != nil {
+				return r, err
+			}
+			if r.Opps, err = listOpps(q, "WHERE account_id = ?", r.ID); err != nil {
+				return r, err
+			}
+			r.Contacts, err = listContacts(q, r.ID)
 			return r, err
 		}
 		if err != sql.ErrNoRows {

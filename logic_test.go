@@ -189,6 +189,15 @@ func TestPresentInactiveRule(t *testing.T) {
 	if a := present(base, "2026-09-01"); a.Status != "Inactive" { // $0 and 49 days out
 		t.Errorf("$0 ARR with no renewal within 30 days should be Inactive, got %s", a.Status)
 	}
+	// The rule that made the account inactive has a name that code can test.
+	churned, moved := "Churned", "New CSM"
+	dropped, byHand, reassigned := base, base, base
+	dropped.SourceActive, byHand.ContractOutcome, reassigned.ContractOutcome = false, &churned, &moved
+	for want, r := range map[string]row{"": {ID: 1, Name: "A", Arr: 100, SourceActive: true}, "noArr": base, "dropped": dropped, "churned": byHand, "reassigned": reassigned} {
+		if a := present(r, "2026-09-01"); a.InactiveRule != want || (a.Status == "Inactive") != (want != "") {
+			t.Errorf("inactive rule %q: got %q, status %s", want, a.InactiveRule, a.Status)
+		}
+	}
 	renewed, arr, newTerm := "Renewed", 40000.0, "2027-10-20"
 	base.ContractOutcome, base.ContractNewArr, base.ContractNewTermEnd = &renewed, &arr, &newTerm
 	a := present(base, "2026-09-28")
