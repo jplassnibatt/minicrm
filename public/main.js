@@ -12,6 +12,9 @@
     pages: [
       { key: 'today', title: 'Today', sub: 'What needs you today: meetings, calls to write up, replies, follow-ups and Salesforce tasks.',
         icon: today.icon, render: today.render, count: today.count, actions: updateAction },
+      // An account table like Felipe's (app.js), of the accounts Hernan view puts on radar.
+      { key: 'radar', title: 'Radar', sub: 'Active accounts that meet a radar criterion, the most urgent first, with why each one is here.',
+        icon: ICONS.activity, render: () => renderAccountsView(), search: true, mine: true, actions: updateAction, count: () => HernanRadar.count(), countClass: () => 'amber' },
       from('felipe', 'book'), from('felipe', 'buckets'), from('felipe', 'noar'),
       { key: 'tasks', title: 'My tasks', sub: 'Your open Salesforce tasks by status. A change of status or comments is saved to Salesforce.',
         icon: tasks.icon, render: tasks.render, count: tasks.count, actions: updateAction },

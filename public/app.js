@@ -111,7 +111,7 @@ const pagesOf = key => [...LAYOUTS[key].pages, ...SHARED_PAGES];
 const currentPage = () => pagesOf(state.layout).find(p => p.key === state.view) || LAYOUTS[state.layout].pages[0];
 // True on Felipe's three account tables, which reload one table page instead of redrawing.
 // Main view (main.js) shows the same three pages.
-const onAccountsTable = () => ['felipe', 'main'].includes(state.layout) && ['buckets', 'book', 'noar'].includes(state.view);
+const onAccountsTable = () => ['felipe', 'main'].includes(state.layout) && ['buckets', 'book', 'noar', 'radar'].includes(state.view);
 // On Main view the columns of the account tables are chosen with the Columns button, and a
 // filter with a `col` shows only while that column does. `main` filters are Main view's own;
 // `param` turns a choice into the query parameter where the two differ.
@@ -127,9 +127,10 @@ const FILTERS = [
   { key: 'risk', label: 'Risk flag', col: 'risk', options: () => ['Yes', 'No', 'Unset'] },
   { key: 'cadence', label: 'Cadence', col: 'cadence', main: true, options: m => [...m.cadenceOptions, 'Unset'] },
   { key: 'hasNotes', label: 'Notes', col: 'notes', main: true, options: () => ['With notes', 'Without notes'], param: v => ['hasNotes', String(v === 'With notes')] },
-  // Hernan view's radar criteria (hernan.js). The server does not know them: loadTable asks
-  // Hernan's code for the matching accounts and sends their ids.
-  { key: 'radar', label: 'Radar', options: () => HernanRadar.options(), only: () => state.layout === 'main' && ['buckets', 'book'].includes(state.view) },
+  // Main view's Radar page: one of Hernan view's radar criteria (hernan.js) instead of any of
+  // them. The server does not know them: loadTable asks Hernan's code for the matching
+  // accounts and sends their ids.
+  { key: 'radar', label: 'Criterion', options: () => HernanRadar.options(), only: () => state.view === 'radar' },
 ];
 const PAGE = 50;
 // The columns Main view starts with: the ones Felipe view always shows.
@@ -467,6 +468,8 @@ function columns(all) {
   return [
     { key: null, select: true, label: 'Select', cell: a => `<input type="checkbox" data-row-id="${a.id}" ${state.selected.has(a.id) ? 'checked' : ''}>` },
     { key: 'name', label: 'Account', cell: a => `<div class="acct" title="${esc(a.name)}">${esc(a.name)}</div><div class="sub">${a.status === 'Inactive' ? esc(a.inactiveReason || 'Inactive') : esc(a.accountOwner || 'No owner')}</div>` },
+    // Radar page only: Hernan view's radar signals and the AI's line (hernan.js). Worked out in the browser, so no sorting.
+    { key: null, label: 'Why', radar: true, only: () => state.view === 'radar', cell: a => HernanRadar.why(a.id) || dash },
     { id: 'accountOwner', key: 'accountOwner', label: 'Account owner', cell: a => (a.accountOwner ? esc(a.accountOwner) : dash) },
     { id: 'bucket', key: 'bucket', label: 'Bucket', cell: bucketPill, off: () => state.view === 'buckets' },
     { id: 'arr', key: 'arr', label: 'ARR', right: true, cell: a => `<span class="num">${money(a.arr)}</span>` },
@@ -483,30 +486,24 @@ function columns(all) {
     { id: 'nextFollowup', key: 'nextFollowup', label: 'Follow-up', cell: a => (!a.nextFollowup ? dash : a.nextFollowup < state.meta.today ? `<span class="pill red">${fmtDate(a.nextFollowup)}</span>` : fmtDate(a.nextFollowup)) },
     // Your open Salesforce tasks on the account. The server does not sort by it.
     { id: 'openTasks', key: null, label: 'Open tasks', right: true, book: true, cell: a => `<span class="num">${openTasks(a) || dash}</span>` },
-    // Hernan view's radar signals and the AI's line (hernan.js). Worked out in the browser, so no sorting.
-    { id: 'why', key: null, label: 'Why (radar)', radar: true, cell: a => HernanRadar.why(a.id) || dash },
     { id: 'risk', key: 'risk', label: 'Risk', cell: a => riskCell(a.risk) },
     { id: 'cadence', key: 'cadence', label: 'Cadence', cell: a => (a.cadence ? `<span class="pill blue">${esc(a.cadence)}</span>` : dash) },
     { id: 'notes', key: null, label: 'Notes', cell: a => (a.noteCount ? `<div class="note-preview" title="${esc(a.extra_notes[0].text)}">${esc(a.extra_notes[0].text)}</div>${a.noteCount > 1 ? `<div class="sub">${a.noteCount} notes</div>` : ''}` : dash) },
-  ].filter(c => all || !c.id || (colOn(c.id) && !(c.off && c.off())));
+  ].filter(c => (c.id ? all || (colOn(c.id) && !(c.off && c.off())) : !c.only || c.only()));
 }
 
-// "See every account on radar" on Main view's Today: Book of business, active accounts, with
-// the Radar filter set and the Why column shown.
-window.showMainRadar = choice => {
-  Object.assign(state, { filters: { radar: choice }, q: '', bookStatus: 'active', sort: null, order: null });
+// "See every account on radar" on Main view's Today: the Radar page with no filter set.
+window.showMainRadar = () => {
+  Object.assign(state, { filters: {}, q: '' });
   $('#search').value = '';
-  if (!state.cols.includes('why')) {
-    state.cols = [...state.cols, 'why'];
-    try { localStorage.setItem('csm-main-cols', JSON.stringify(state.cols)); } catch (e) {}
-  }
-  location.hash = '#/main/book';
+  location.hash = '#/main/radar';
 };
 
 function tableQuery() {
   const p = new URLSearchParams();
   if (state.view === 'buckets') { p.set('status', 'active'); p.set('bucketId', state.bucketId); }
   if (state.view === 'book') p.set('status', state.bookStatus);
+  if (state.view === 'radar') p.set('status', 'active');
   if (state.view === 'noar') { p.set('status', 'active'); p.set('autorenew', 'no'); p.set('maxDays', '89'); }
   for (const [k, v] of Object.entries(state.filters)) {
     const f = FILTERS.find(x => x.key === k);
@@ -529,9 +526,10 @@ async function loadTable() {
   const p = tableQuery();
   let data, radarOrder = false;
   try {
-    if (state.filters.radar && FILTERS.find(f => f.key === 'radar').only()) {
-      const ids = await HernanRadar.ids(state.filters.radar); // in the order of Hernan view's radar list
+    if (state.view === 'radar') {
+      const ids = await HernanRadar.ids(state.filters.radar || HernanRadar.any); // in the order of Hernan view's radar list
       if (seq !== state.tableSeq) return;
+      renderNav(); // the number next to Radar is known now
       p.set('id', ids.join(',') || '0'); // id 0 is no account: a radar choice that nothing matches gives an empty table
       loadQuarterChart(p, seq); // after the radar ids, so the bars follow that filter too
       radarOrder = !state.sort; // until a column header is clicked
@@ -583,7 +581,7 @@ async function loadTable() {
   }).join('');
   const body = data.items.map(a => `<tr data-id="${a.id}" class="${a.id === state.openId ? 'selected' : ''}">${cols.map(c => `<td data-label="${esc(c.label)}" class="${c.select ? 'sel' : ''} ${c.right ? 'r' : ''}">${c.cell(a)}</td>`).join('')}</tr>`).join('');
   const from = data.offset + 1, to = data.offset + data.items.length;
-  const captions = { buckets: 'Active accounts sorted into priority buckets', book: 'Book of business — every account including inactive ones', noar: 'No autorenew — active accounts renewing in under 90 days' };
+  const captions = { buckets: 'Active accounts sorted into priority buckets', book: 'Book of business — every account including inactive ones', noar: 'No autorenew — active accounts renewing in under 90 days', radar: 'Radar — active accounts that meet a radar criterion' };
   host.innerHTML = `<div class="table-wrap" role="region" aria-labelledby="table-caption-${state.view}" tabindex="0"><table><caption id="table-caption-${state.view}" class="visually-hidden">${captions[state.view] || 'Accounts'}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="pager"><span>${from}–${to} of ${data.total.toLocaleString()}</span>
       <button type="button" id="prev" ${data.offset ? '' : 'disabled'}>Previous</button>

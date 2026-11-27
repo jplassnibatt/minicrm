@@ -428,8 +428,8 @@
     ['intro', 'No contact yet', e => e.lc === null],
   ];
   function goChip(chip) {
-    // Main view keeps its own list: Book of business with the Radar filter and the Why column.
-    if (chip === 'radar' && state.layout === 'main') return window.showMainRadar(RADAR_ANY);
+    // Main view has its own Radar page (main.js).
+    if (chip === 'radar' && state.layout === 'main') return window.showMainRadar();
     ui.acc = freshAcc({ chip });
     goPage('accounts');
   }
@@ -1894,11 +1894,13 @@
   const sub = () => (E.length || hidden ? `${plural(E.length, 'account')} · ${fmtDate(todayISO())}${hidden ? ` · ${plural(hidden, 'active account')} with no ARR not shown` : ''}` : '');
   // The number next to a page's name is amber when it asks for something: what is due
   // today, the tasks waiting, and the accounts while a filter is set.
-  // For the Radar filter of Main view's Buckets page (app.js): the choices, and the ids of the
-  // accounts that match one. The first choice is any signal; the others are one criterion each.
+  // For the Radar page of Main view (app.js): the criteria, and the ids of the accounts that
+  // match one of them, or any of them for RADAR_ANY.
   const RADAR_ANY = 'On radar';
   window.HernanRadar = {
-    options: () => [RADAR_ANY, ...RADAR_ROWS.map(r => r.label)],
+    options: () => RADAR_ROWS.map(r => r.label),
+    count: () => E.filter(e => e.signals.length).length, // 0 until the book has been read
+    any: RADAR_ANY,
     // The Why cell of one account, for Main view's tables (after ids() or ready()).
     async ready() { await B.ensure(); prep(); },
     why(id) { const e = E.find(x => x.a.id === id); return e ? whyCell(e) : ''; },
