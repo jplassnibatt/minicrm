@@ -1427,6 +1427,8 @@ func filterAccounts(items []Account, q url.Values) ([]Account, error) {
 	managers := csvParam(q.Get("renewalManager"), lc)
 	quarters := csvParam(q.Get("fiscalQuarter"), lc)
 	statuses := csvParam(q.Get("renewalStatus"), lc)
+	cadences := csvParam(q.Get("cadence"), lc) // "unset" is an account with none
+	termTypes := csvParam(q.Get("termType"), lc)
 	autorenew, risk, hasNotes := lc(q.Get("autorenew")), lc(q.Get("risk")), lc(q.Get("hasNotes"))
 	search := strings.TrimSpace(lc(q.Get("q")))
 	var minDays, maxDays, minArr, maxArr *float64
@@ -1448,6 +1450,10 @@ func filterAccounts(items []Account, q url.Values) ([]Account, error) {
 			riskVal = *a.Risk
 		}
 		noted := a.NoteCount > 0
+		cadence := "unset"
+		if a.Cadence != nil {
+			cadence = lc(*a.Cadence)
+		}
 		switch {
 		case status != "all" && lc(a.Status) != status,
 			len(wantBuckets) > 0 && !wantBuckets[a.BucketID],
@@ -1456,6 +1462,8 @@ func filterAccounts(items []Account, q url.Values) ([]Account, error) {
 			len(managers) > 0 && !contains(managers, lc(a.RenewalManager)),
 			len(quarters) > 0 && !contains(quarters, lc(fq)),
 			len(statuses) > 0 && !contains(statuses, lc(a.RenewalStatus)),
+			len(cadences) > 0 && !contains(cadences, cadence),
+			len(termTypes) > 0 && !contains(termTypes, lc(oppTermType(a))),
 			autorenew == "yes" && (a.Autorenew == nil || !*a.Autorenew),
 			autorenew == "no" && (a.Autorenew == nil || *a.Autorenew),
 			risk == "yes" && riskVal != "Yes",
@@ -1476,7 +1484,16 @@ func filterAccounts(items []Account, q url.Values) ([]Account, error) {
 }
 
 var sortKeys = []string{"name", "arr", "days", "termEnd", "autorenew", "renewalStatus", "ews", "accountOwner", "renewalManager",
-	"engagement", "risk", "cadence", "bucket", "status", "fiscalQuarter", "updatedAt", "notesUpdatedAt"}
+	"engagement", "risk", "cadence", "bucket", "status", "fiscalQuarter", "updatedAt", "notesUpdatedAt",
+	"activeSubdomains", "nextFollowup", "termType", "worstCase"}
+
+// oppTermType is the term type of the account's primary open renewal, as Salesforce names it.
+func oppTermType(a Account) string {
+	if p := primaryOpp(a.Opportunities); p != nil {
+		return p.TermType
+	}
+	return ""
+}
 
 // sortVal is a sort key: blank, a number, or a string.
 type sortVal struct {
@@ -1564,6 +1581,20 @@ func sortValue(a Account, key string) sortVal {
 		return str(a.UpdatedAt)
 	case "notesUpdatedAt":
 		return pstr(a.NotesUpdatedAt)
+	case "activeSubdomains":
+		if a.ActiveSubdomains == nil {
+			return null
+		}
+		return num(float64(*a.ActiveSubdomains))
+	case "nextFollowup":
+		return pstr(a.NextFollowup)
+	case "termType":
+		return str(oppTermType(a))
+	case "worstCase":
+		if p := primaryOpp(a.Opportunities); p != nil && p.RiskWorst != nil {
+			return num(*p.RiskWorst)
+		}
+		return null
 	}
 	return null
 }
@@ -1712,11 +1743,12 @@ func uniqSorted(list []string) []string {
 func (a *App) meta(items []Account, asOf string) (map[string]any, error) {
 	// Statuses offered in the UI: the standard four, then any others present in the data
 	// (exports carry values such as "Confirmed Churn").
-	var owners, managers, otherStatuses []string
+	var owners, managers, otherStatuses, termTypes []string
 	fqs := map[string]int{}
 	for _, it := range items {
 		owners = append(owners, it.AccountOwner)
 		managers = append(managers, it.RenewalManager)
+		termTypes = append(termTypes, oppTermType(it))
 		if st := it.Source.RenewalStatus; !contains(renewalStatuses, st) {
 			otherStatuses = append(otherStatuses, st)
 		}
@@ -1737,7 +1769,7 @@ func (a *App) meta(items []Account, asOf string) (map[string]any, error) {
 		"version": version, "asOf": asOf, "snapshotDate": snapshot, "today": todayISO(),
 		"buckets": bucketInfos(), "cadenceOptions": cadenceOptions, "renewalStatuses": append(append([]string{}, renewalStatuses...), uniqSorted(otherStatuses)...),
 		"contractOutcomes": contractOutcomes, "accountOwners": uniqSorted(owners), "renewalManagers": uniqSorted(managers),
-		"fiscalQuarters": quarters, "sortKeys": sortKeys,
+		"fiscalQuarters": quarters, "sortKeys": sortKeys, "termTypes": uniqSorted(termTypes),
 		"contactStatuses": contactStatuses, "contactChannels": contactChannels, "renewalTypes": renewalTypes,
 		"taskKinds": taskKinds, "taskSources": taskSources, "taskStatuses": ownStatuses, "feedKinds": feedKinds,
 		"sfSync": !sfSyncOff(),

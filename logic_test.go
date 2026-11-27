@@ -22,6 +22,26 @@ func TestFilterAccountsByID(t *testing.T) {
 	}
 }
 
+// The cadence and term type filters, and the sort by the primary renewal's worst case.
+func TestFilterAndSortNewColumns(t *testing.T) {
+	weekly, end, loss := "Weekly", "2027-01-01", -500.0
+	items := []Account{
+		{ID: 1, Status: "Active", Cadence: &weekly, Opportunities: []Opportunity{{Type: "Renewal", TermEnd: &end, TermType: "Annual", RiskWorst: &loss}}},
+		{ID: 2, Status: "Active"},
+	}
+	for q, want := range map[string]int{"cadence=weekly": 1, "cadence=unset": 1, "termType=annual": 1, "termType=monthly": 0} {
+		v, _ := url.ParseQuery(q)
+		got, err := filterAccounts(items, v)
+		if err != nil || len(got) != want {
+			t.Errorf("%q: got %d accounts (err %v), want %d", q, len(got), err, want)
+		}
+	}
+	v, _ := url.ParseQuery("sort=worstCase&order=asc")
+	if got, err := sortAccounts(items, v); err != nil || got[0].ID != 1 {
+		t.Errorf("sort by worstCase: %v, err %v", got, err)
+	}
+}
+
 // useDefaultBuckets loads the standard scheme plus the two built-in buckets, with ids.
 func useDefaultBuckets() {
 	all := defaultBuckets()

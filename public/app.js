@@ -112,17 +112,31 @@ const currentPage = () => pagesOf(state.layout).find(p => p.key === state.view) 
 // True on Felipe's three account tables, which reload one table page instead of redrawing.
 // Main view (main.js) shows the same three pages.
 const onAccountsTable = () => ['felipe', 'main'].includes(state.layout) && ['buckets', 'book', 'noar'].includes(state.view);
+// On Main view the columns of the account tables are chosen with the Columns button, and a
+// filter with a `col` shows only while that column does. `main` filters are Main view's own;
+// `param` turns a choice into the query parameter where the two differ.
 const FILTERS = [
-  { key: 'accountOwner', label: 'Account Owner', options: m => m.accountOwners },
-  { key: 'renewalManager', label: 'Renewal manager', options: m => m.renewalManagers },
-  { key: 'autorenew', label: 'AutoRenew', options: () => ['Yes', 'No'] },
-  { key: 'fiscalQuarter', label: 'Fiscal quarter', options: m => m.fiscalQuarters },
-  { key: 'risk', label: 'Risk flag', options: () => ['Yes', 'No', 'Unset'] },
+  { key: 'accountOwner', label: 'Account Owner', options: m => m.accountOwners }, // the Account cell names the owner
+  { key: 'bucket', label: 'Bucket', col: 'bucket', main: true, options: () => state.summary.buckets.map(b => b.name),
+    param: v => ['bucketId', (state.summary.buckets.find(b => b.name === v) || {}).id], only: () => state.view !== 'buckets' },
+  { key: 'termType', label: 'Term type', col: 'termType', main: true, options: m => m.termTypes },
+  { key: 'renewalManager', label: 'Renewal manager', col: 'renewalManager', options: m => m.renewalManagers },
+  { key: 'autorenew', label: 'AutoRenew', col: 'autorenew', options: () => ['Yes', 'No'] },
+  { key: 'renewalStatus', label: 'Status', col: 'renewalStatus', main: true, options: m => m.renewalStatuses },
+  { key: 'fiscalQuarter', label: 'Fiscal quarter', col: 'days', options: m => m.fiscalQuarters },
+  { key: 'risk', label: 'Risk flag', col: 'risk', options: () => ['Yes', 'No', 'Unset'] },
+  { key: 'cadence', label: 'Cadence', col: 'cadence', main: true, options: m => [...m.cadenceOptions, 'Unset'] },
+  { key: 'hasNotes', label: 'Notes', col: 'notes', main: true, options: () => ['With notes', 'Without notes'], param: v => ['hasNotes', String(v === 'With notes')] },
   // Hernan view's radar criteria (hernan.js). The server does not know them: loadTable asks
   // Hernan's code for the matching accounts and sends their ids.
   { key: 'radar', label: 'Radar', options: () => HernanRadar.options(), only: () => state.layout === 'main' && state.view === 'buckets' },
 ];
 const PAGE = 50;
+// The columns Main view starts with: the ones Felipe view always shows.
+const DEFAULT_COLS = ['bucket', 'arr', 'days', 'autorenew', 'renewalStatus', 'ews', 'renewalManager', 'engagement', 'risk', 'cadence', 'notes'];
+const savedCols = () => { try { return JSON.parse(localStorage.getItem('csm-main-cols')); } catch (e) { return null; } };
+const colOn = id => (state.layout === 'main' ? state.cols : DEFAULT_COLS).includes(id);
+const filterShown = f => (state.layout === 'main' ? !f.col || colOn(f.col) : !f.main) && (!f.only || f.only()) && !(state.view === 'noar' && f.key === 'autorenew');
 
 // What Salesforce and sf reported for the last MTM comments save or refresh, per account.
 function mtmStatusHtml(a) {
@@ -139,7 +153,7 @@ function showMtmStatus(a) {
 
 const state = {
   layout: 'felipe', view: 'buckets', routed: false, bookStale: true, drawerGuard: null,
-  bucketId: null, bookStatus: 'active', q: '', filters: {},
+  bucketId: null, bookStatus: 'active', q: '', filters: {}, cols: savedCols() || DEFAULT_COLS,
   sort: null, order: null, offset: 0, notes: [], meta: null, summary: null, openId: null, tableSeq: 0, mtmStatus: null,
   selected: new Set(), pageIds: new Set(),
   updates: null, // what GET /api/updates answered: when data last moved, and which way
@@ -413,7 +427,7 @@ function bucketsHtml() {
 
 function toolbarHtml() {
   const m = state.meta;
-  const selects = FILTERS.filter(f => !(state.view === 'noar' && f.key === 'autorenew') && (!f.only || f.only())).map(f => {
+  const selects = FILTERS.filter(filterShown).map(f => {
     const cur = state.filters[f.key] || '';
     return `<select data-filter="${f.key}" class="${cur ? 'on' : ''}" aria-label="${f.label}">
       <option value="">${f.label}: all</option>
@@ -423,39 +437,56 @@ function toolbarHtml() {
   const seg = state.view !== 'book' ? '' : `<div class="seg" id="book-seg">${['active', 'inactive', 'all'].map(s =>
     `<button type="button" data-status="${s}" class="${state.bookStatus === s ? 'active' : ''}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>`;
   const any = Object.values(state.filters).some(Boolean) || state.q;
-  return `<div class="toolbar">${seg}${selects}${any ? '<button type="button" class="link-btn" id="clear-filters">Clear filters</button>' : ''}
+  return `<div class="toolbar">${state.layout === 'main' ? colPickerHtml() : ''}${seg}${selects}${any ? '<button type="button" class="link-btn" id="clear-filters">Clear filters</button>' : ''}
     <span class="spacer"></span><span class="count" id="table-count"></span></div>`;
+}
+
+// The Columns button of Main view: a tick shows the column, and with it its filter.
+function colPickerHtml() {
+  const boxes = columns(true).filter(c => c.id).map(c => `<label><input type="checkbox" data-col="${c.id}" ${colOn(c.id) ? 'checked' : ''}> ${c.label}</label>`).join('');
+  return `<details class="col-picker"><summary class="btn secondary">Columns</summary><div class="col-menu">${boxes}</div></details>`;
 }
 
 function bulkBarHtml() {
   if (!state.selected.size) return '';
   return `<div class="bulk-bar">
     <span class="bulk-count">${state.selected.size} selected</span>
-    <button type="button" class="btn secondary bulk-action" data-bulk-risk="Yes">Risk: At risk</button>
-    <button type="button" class="btn secondary bulk-action" data-bulk-risk="No">Risk: Not at risk</button>
-    <button type="button" class="btn secondary bulk-action" data-bulk-cadence="Weekly">Cadence: Weekly</button>
+    <select data-bulk="risk" aria-label="Set the risk flag of the selected accounts"><option value="">Set risk…</option><option value="Yes">At risk</option><option value="No">Not at risk</option><option value="none">Not set</option></select>
+    <select data-bulk="cadence" aria-label="Set the cadence of the selected accounts"><option value="">Set cadence…</option>${state.meta.cadenceOptions.map(o => `<option>${esc(o)}</option>`).join('')}<option value="none">Not set</option></select>
     <button type="button" class="link-btn bulk-action" data-bulk-clear>Clear selection</button>
   </div>`;
 }
 
 // ------------------------------------------------------------------ account table
-function columns() {
-  const showBucket = state.view !== 'buckets';
+// Every column an account table can show. `id` marks one that Main view can show or hide;
+// `all` lists them whatever is chosen (for the Columns button).
+function columns(all) {
+  const dash = '<span class="muted">—</span>';
+  const opp = a => Book.primaryRenewal(a);
+  const openTasks = a => Book.data.tasks.filter(t => t.salesforce && t.accountId === a.id && ['Not Started', 'In Progress', 'Waiting on someone else'].includes(t.status)).length;
   return [
     { key: null, select: true, label: 'Select', cell: a => `<input type="checkbox" data-row-id="${a.id}" ${state.selected.has(a.id) ? 'checked' : ''}>` },
     { key: 'name', label: 'Account', cell: a => `<div class="acct" title="${esc(a.name)}">${esc(a.name)}</div><div class="sub">${a.status === 'Inactive' ? esc(a.inactiveReason || 'Inactive') : esc(a.accountOwner || 'No owner')}</div>` },
-    showBucket && { key: 'bucket', label: 'Bucket', cell: bucketPill },
-    { key: 'arr', label: 'ARR', right: true, cell: a => `<span class="num">${money(a.arr)}</span>` },
-    { key: 'days', label: 'Renewal', cell: a => `${daysPill(a)}<div class="sub">${a.termEnd ? fmtDate(a.termEnd) + ' · ' + esc(a.fiscalQuarter) : 'No term end'}</div>` },
-    { key: 'autorenew', label: 'AutoRenew', cell: a => arCell(a.autorenew) },
-    { key: 'renewalStatus', label: 'Status', cell: a => statusPill(a.renewalStatus) },
-    { key: 'ews', label: 'EWS', right: true, cell: a => (a.ews != null ? `<span class="num">${esc(a.ews)}</span>` : '<span class="muted">—</span>') },
-    { key: 'renewalManager', label: 'Renewal manager', cell: a => (a.renewalManager ? esc(a.renewalManager) : '<span class="muted">—</span>') },
-    { key: 'engagement', label: 'Last touch', cell: engagementCell },
-    { key: 'risk', label: 'Risk', cell: a => riskCell(a.risk) },
-    { key: 'cadence', label: 'Cadence', cell: a => (a.cadence ? `<span class="pill blue">${esc(a.cadence)}</span>` : '<span class="muted">—</span>') },
-    { key: null, label: 'Notes', cell: a => (a.noteCount ? `<div class="note-preview" title="${esc(a.extra_notes[0].text)}">${esc(a.extra_notes[0].text)}</div>${a.noteCount > 1 ? `<div class="sub">${a.noteCount} notes</div>` : ''}` : '<span class="muted">—</span>') },
-  ].filter(Boolean);
+    { id: 'accountOwner', key: 'accountOwner', label: 'Account owner', cell: a => (a.accountOwner ? esc(a.accountOwner) : dash) },
+    { id: 'bucket', key: 'bucket', label: 'Bucket', cell: bucketPill, off: () => state.view === 'buckets' },
+    { id: 'arr', key: 'arr', label: 'ARR', right: true, cell: a => `<span class="num">${money(a.arr)}</span>` },
+    { id: 'days', key: 'days', label: 'Renewal', cell: a => `${daysPill(a)}<div class="sub">${a.termEnd ? fmtDate(a.termEnd) + ' · ' + esc(a.fiscalQuarter) : 'No term end'}</div>` },
+    { id: 'termType', key: 'termType', label: 'Term type', cell: a => { const p = opp(a); return p && p.termType ? esc(p.termType) : dash; } },
+    { id: 'autorenew', key: 'autorenew', label: 'AutoRenew', cell: a => arCell(a.autorenew) },
+    { id: 'renewalStatus', key: 'renewalStatus', label: 'Status', cell: a => statusPill(a.renewalStatus) },
+    // The primary renewal's Worst Case forecast in Salesforce: a negative number is a loss.
+    { id: 'worstCase', key: 'worstCase', label: 'Worst case', right: true, cell: a => { const w = (opp(a) || {}).riskWorst; return w == null ? dash : `<span class="num${w < 0 ? ' neg' : ''}">${w < 0 ? '−' : ''}${money(Math.abs(w))}</span>`; } },
+    { id: 'ews', key: 'ews', label: 'EWS', right: true, cell: a => (a.ews != null ? `<span class="num">${esc(a.ews)}</span>` : dash) },
+    { id: 'activeSubdomains', key: 'activeSubdomains', label: 'Active subdomains', right: true, cell: a => (a.activeSubdomains != null ? `<span class="num">${esc(a.activeSubdomains)}</span>` : dash) },
+    { id: 'renewalManager', key: 'renewalManager', label: 'Renewal manager', cell: a => (a.renewalManager ? esc(a.renewalManager) : dash) },
+    { id: 'engagement', key: 'engagement', label: 'Last touch', cell: engagementCell },
+    { id: 'nextFollowup', key: 'nextFollowup', label: 'Follow-up', cell: a => (!a.nextFollowup ? dash : a.nextFollowup < state.meta.today ? `<span class="pill red">${fmtDate(a.nextFollowup)}</span>` : fmtDate(a.nextFollowup)) },
+    // Your open Salesforce tasks on the account. The server does not sort by it.
+    { id: 'openTasks', key: null, label: 'Open tasks', right: true, book: true, cell: a => `<span class="num">${openTasks(a) || dash}</span>` },
+    { id: 'risk', key: 'risk', label: 'Risk', cell: a => riskCell(a.risk) },
+    { id: 'cadence', key: 'cadence', label: 'Cadence', cell: a => (a.cadence ? `<span class="pill blue">${esc(a.cadence)}</span>` : dash) },
+    { id: 'notes', key: null, label: 'Notes', cell: a => (a.noteCount ? `<div class="note-preview" title="${esc(a.extra_notes[0].text)}">${esc(a.extra_notes[0].text)}</div>${a.noteCount > 1 ? `<div class="sub">${a.noteCount} notes</div>` : ''}` : dash) },
+  ].filter(c => all || !c.id || (colOn(c.id) && !(c.off && c.off())));
 }
 
 function tableQuery() {
@@ -463,7 +494,11 @@ function tableQuery() {
   if (state.view === 'buckets') { p.set('status', 'active'); p.set('bucketId', state.bucketId); }
   if (state.view === 'book') p.set('status', state.bookStatus);
   if (state.view === 'noar') { p.set('status', 'active'); p.set('autorenew', 'no'); p.set('maxDays', '89'); }
-  for (const [k, v] of Object.entries(state.filters)) if (v && k !== 'radar') p.set(k, v.toLowerCase());
+  for (const [k, v] of Object.entries(state.filters)) {
+    const f = FILTERS.find(x => x.key === k);
+    if (!v || k === 'radar' || (f && (f.main && state.layout !== 'main' || f.only && !f.only()))) continue;
+    p.set(...(f && f.param ? f.param(v) : [k, v.toLowerCase()]));
+  }
   if (state.q) p.set('q', state.q);
   const defaultSort = state.view === 'noar' || state.view === 'buckets' && (bucketOf(state.bucketId) || {}).autorenew === 'no' ? ['days', 'asc'] : ['arr', 'desc'];
   p.set('sort', state.sort || defaultSort[0]);
@@ -487,6 +522,10 @@ async function loadTable() {
   } catch (e) { return fail(e); }
   if (seq !== state.tableSeq || !host.isConnected) return; // a newer request superseded this one
   const cols = columns();
+  if (cols.some(c => c.book)) { // a column counted from the tasks, which only the whole book holds
+    try { await Book.ensure(); } catch (e) { return fail(e); }
+    if (seq !== state.tableSeq || !host.isConnected) return;
+  }
   const sortKey = p.get('sort'), dir = p.get('order');
   $('#table-count').textContent = `${data.total.toLocaleString()} account${data.total === 1 ? '' : 's'} · ${money(data.totalArr)} ARR`;
   if (!data.total) {
@@ -647,7 +686,7 @@ async function renderApi() {
       <p>Every example below sends the key from the <code>MINICRM_APIKEY</code> variable in your shell. Set it once per terminal. While no key is required, the header is ignored, so the examples work either way.</p>
       <pre>export MINICRM_APIKEY="paste-your-key-here"</pre></div>
     <div class="panel panel-pad"><h3>List accounts</h3>
-      <p>Filters: <code>status</code>, <code>bucketId</code>, <code>id</code> (account ids, comma-separated), <code>accountOwner</code>, <code>renewalManager</code>, <code>autorenew</code>, <code>fiscalQuarter</code>, <code>risk</code>, <code>renewalStatus</code>, <code>minDays</code>/<code>maxDays</code>, <code>minArr</code>/<code>maxArr</code>, <code>hasNotes</code>, <code>q</code>. Plus <code>sort</code>, <code>order</code>, <code>limit</code>, <code>offset</code>.</p>
+      <p>Filters: <code>status</code>, <code>bucketId</code>, <code>id</code> (account ids, comma-separated), <code>accountOwner</code>, <code>renewalManager</code>, <code>autorenew</code>, <code>fiscalQuarter</code>, <code>risk</code>, <code>renewalStatus</code>, <code>cadence</code> (<code>unset</code> for none), <code>termType</code>, <code>minDays</code>/<code>maxDays</code>, <code>minArr</code>/<code>maxArr</code>, <code>hasNotes</code>, <code>q</code>. Plus <code>sort</code>, <code>order</code>, <code>limit</code>, <code>offset</code>.</p>
       <p>Buckets are referred to by their numeric <code>id</code>, which <code>GET /api/buckets</code> lists. Several ids can be comma-separated.</p>
       <pre>curl -H "MiniCRM-X-Key: $MINICRM_APIKEY" ${o}/api/buckets
 
@@ -1105,40 +1144,52 @@ $('#content').addEventListener('click', async e => {
   }
   if (e.target.closest('#prev')) { state.offset = Math.max(0, state.offset - PAGE); return loadTable(); }
   if (e.target.closest('#next')) { state.offset += PAGE; return loadTable(); }
-  const ba = e.target.closest('[data-bulk-risk], [data-bulk-cadence]');
-  if (ba) {
-    const body = {};
-    if (ba.dataset.bulkRisk) body.risk = ba.dataset.bulkRisk;
-    if (ba.dataset.bulkCadence) body.cadence = ba.dataset.bulkCadence;
-    const ids = [...state.selected];
-    try {
-      await Promise.all(ids.map(id => api('/accounts/' + id, { method: 'PATCH', body })));
-      await refreshSummary();
-      state.selected.clear();
-      loadTable();
-      toast(`Updated ${ids.length} account${ids.length === 1 ? '' : 's'}`);
-    } catch (e) { fail(e); }
-    return;
-  }
-  if (e.target.closest('[data-bulk-clear]')) { state.selected.clear(); loadTable(); return; }
+  if (e.target.closest('[data-bulk-clear]')) { state.selected.clear(); renderAccountsView(); return; }
   if (e.target.closest('input, button, select, textarea')) return; // interactive cells handled elsewhere
   const row = e.target.closest('[data-id]');
   if (row) openDrawer(row.dataset.id);
 });
+// A click anywhere else closes the Columns menu.
+document.addEventListener('click', e => { const d = $('.col-picker[open]'); if (d && !d.contains(e.target)) d.open = false; });
 $('#content').addEventListener('change', e => {
   if (!currentPage().mine) return;
   const row = e.target.closest('[data-row-id]');
   if (row) {
     const id = Number(row.dataset.rowId);
     if (row.checked) state.selected.add(id); else state.selected.delete(id);
-    loadTable();
+    renderAccountsView(); // not loadTable: the bulk bar is outside the table
     return;
   }
   const sa = e.target.closest('[data-select-all]');
   if (sa) {
     if (sa.checked) state.pageIds.forEach(id => state.selected.add(id));
     else state.pageIds.forEach(id => state.selected.delete(id));
-    loadTable();
+    renderAccountsView();
+    return;
+  }
+  const bulk = e.target.dataset.bulk; // the bulk bar: one value for every selected account
+  if (bulk && e.target.value) {
+    const body = { [bulk]: e.target.value === 'none' ? null : e.target.value }, ids = [...state.selected];
+    Promise.all(ids.map(id => api('/accounts/' + id, { method: 'PATCH', body }))).then(async () => {
+      await refreshSummary();
+      renderAccountsView(); // the selection stays, so a wrong choice can be changed back
+      toast(`Updated ${ids.length} account${ids.length === 1 ? '' : 's'}`);
+    }).catch(fail);
+    return;
+  }
+  const col = e.target.dataset.col;
+  if (col) { // the Columns button: a hidden column takes its filter and its sorting with it
+    state.cols = e.target.checked ? [...state.cols, col] : state.cols.filter(c => c !== col);
+    try { localStorage.setItem('csm-main-cols', JSON.stringify(state.cols)); } catch (err) {}
+    if (!e.target.checked) {
+      FILTERS.filter(x => x.col === col).forEach(x => delete state.filters[x.key]);
+      if (state.sort === (columns(true).find(c => c.id === col) || {}).key) state.sort = state.order = null;
+    }
+    state.offset = 0;
+    renderAccountsView();
+    const picker = $('.col-picker');
+    picker.open = true;
+    picker.querySelector(`[data-col="${col}"]`).focus();
     return;
   }
   const f = e.target.dataset.filter;
