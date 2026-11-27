@@ -130,6 +130,35 @@ func wantErr(t *testing.T, err error, status int, part string) {
 	}
 }
 
+func TestRecommendations(t *testing.T) {
+	a := newMergeApp(t, nil)
+	r, err := a.createAccount(mustJSON(t, `{"name": "Acme", "recommendations": {"plan": "Business", "asOf": "2026-11-26",
+		"adopt": [{"title": "Unused services", "evidence": "14 of 42", "ask": "Clean up?"}], "expand": []}}`), "ai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"adopt":[{"ask":"Clean up?","evidence":"14 of 42","title":"Unused services"}],"asOf":"2026-11-26","expand":[],"plan":"Business"}`
+	if got := string(present(r, "2026-11-26").Recommendations); got != want {
+		t.Errorf("recommendations = %s\n            want %s", got, want)
+	}
+	for body, part := range map[string]string{
+		`{"recommendations": {"bogus": 1}}`: "Unknown field: recommendations.bogus",
+		`{"recommendations": {"adopt": [{"title": "a"}, {"title": "b"}, {"title": "c"}, {"title": "d"}]}}`: "up to 3",
+		`{"recommendations": {"verify": [{"evidence": "x"}]}}`:                                             "title is required",
+		`{"recommendations": {"expand": [{"title": "a", "price": 1}]}}`:                                    "Unknown field: recommendations.expand[0].price",
+		`{"recommendations": {"asOf": "yesterday"}}`:                                                       "asOf must be a day",
+	} {
+		_, err := a.updateAccount("1", mustJSON(t, body), "ai")
+		wantErr(t, err, 400, part)
+	}
+	// Only the AI fills them in: a person's change is refused.
+	_, err = a.updateAccount("1", mustJSON(t, `{"recommendations": null}`), "")
+	wantErr(t, err, 400, "filled in by an update")
+	if r, err = a.updateAccount("1", mustJSON(t, `{"recommendations": null}`), "ai"); err != nil || string(present(r, "2026-11-26").Recommendations) != "null" {
+		t.Errorf("null did not clear the recommendations (err %v)", err)
+	}
+}
+
 func TestNewAccountFields(t *testing.T) {
 	a := newMergeApp(t, nil)
 	r, err := a.createAccount(mustJSON(t, `{"name": "Acme", "accountLink": "`+acmeLink+`", "pdArr": 42000, "country": "Chile",

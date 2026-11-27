@@ -526,6 +526,7 @@ Three commands besides starting the server: `minicrm version` prints the version
 | `lastEngDate`, `lastEngType`, `lastEngSubject` | date, text, text | Your newest completed task or past event on the account |
 | `adoption` | object | Plan and usage figures, see below |
 | `engagement` | object | Email and call dates and counts, see below |
+| `recommendations` | object | What the AI recommends for the account, see below. Only the AI's updates can change it |
 | `opportunities` | list | The open renewals, see below. Replaces the whole list |
 | `risk`, `cadence` | `Yes` / `No`; a cadence such as `Monthly` | Your own tracking |
 | `details`, `mtmComments` | text | Standing information; month-to-month comments |
@@ -537,6 +538,8 @@ MiniCRM works these out itself and ignores them in a request: `id`, `days`, `buc
 For an inactive account, `inactiveReason` is the sentence shown on the page and `inactiveRule` names the rule behind it: `noArr` ($0 ARR and no renewal due within 30 days), `churned` or `reassigned` (you marked it Churned or New CSM), or `dropped` (a data load left it out). It is empty for an active account.
 
 **`adoption`** takes these keys, all optional: `plan` and `plans` (the main plan, and the list of every plan), `sub` and `subs` (the main subdomain, and how many), `users`, `users30` (users 30 days ago), `contracted`, `billable`, `deployedPct` (percent of contracted seats in use), `recv` and `notRecv` (active users who do and do not receive alerts), `services`, `unused` (unused services), `schedules`, `usedSched` (schedules in use), `eps` (escalation policies), `integ` and `integN` (a list of integration names, and how many there are), `mobile`, `readOnly`, `sso` (true/false), `atta` and `attr` (average seconds to acknowledge and to resolve, last 30 days), `incMonth` and `inc3m` (incidents this month and in the three months before), `evEnt`, `evUsed` and `evPct` (events allowed per year, used so far, and the percent used), `support` (support level).
+
+**`recommendations`** is written by the AI and shown in the Hernan view under **Adoption & recommendations**, below the usage figures. MiniCRM works out none of it: an account the AI has not filled in shows "not filled in yet". It takes `plan` (the plan in words, up to 200 characters), `asOf` (the day it was written) and three lists, `adopt` (included in their plan), `verify` (to verify with the customer) and `expand` (not in their plan, for the AE). Each list holds up to 3 items, and an item has a `title` (required), the `evidence` and a question to `ask`, each up to 500 characters. It is replaced as a whole, and `null` clears it. The meeting prep card shows the first adoption and expansion titles as **Worth raising**.
 
 **`engagement`** takes: `emailOutLast`, `emailOutFirst`, `emailOutCount` (emails you sent: newest, oldest, how many), `emailInLast`, `emailInFirst`, `emailInCount` (emails the customer sent you), `callLast`, `callFirst`, `callCount` (calls and meetings you joined), `callGong` and `callSf` (how many of those came from call recordings and from Salesforce activities). Dates are days. Count a call that is in both places once.
 

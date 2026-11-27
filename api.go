@@ -245,6 +245,72 @@ func vGroup(keys []string) validator {
 	}
 }
 
+// vRecs checks the recommendations the AI wrote for an account: the plan in words, the day
+// they were written, and up to three items in each of "adopt", "verify" and "expand". An
+// item has a title and may have the evidence and a question to ask.
+func vRecs(v any, k string) (any, error) {
+	if v == nil {
+		return "", nil
+	}
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return nil, bad("%s must be an object or null", k)
+	}
+	text := func(v any, name string, max int) error {
+		s, ok := v.(string)
+		if v != nil && !ok || len([]rune(s)) > max {
+			return bad("%s must be text of at most %d characters", name, max)
+		}
+		return nil
+	}
+	for name, val := range obj {
+		switch name {
+		case "plan":
+			if err := text(val, k+".plan", 200); err != nil {
+				return nil, err
+			}
+		case "asOf":
+			s, _ := val.(string)
+			if _, err := time.Parse("2006-01-02", s); val != nil && err != nil {
+				return nil, bad("%s.asOf must be a day (YYYY-MM-DD)", k)
+			}
+		case "adopt", "verify", "expand":
+			list, ok := val.([]any)
+			if val != nil && !ok || len(list) > 3 {
+				return nil, bad("%s.%s must be a list of up to 3 items", k, name)
+			}
+			for i, it := range list {
+				item, ok := it.(map[string]any)
+				at := fmt.Sprintf("%s.%s[%d]", k, name, i)
+				if !ok {
+					return nil, bad("%s must be an object with a title", at)
+				}
+				for f, x := range item {
+					if !contains([]string{"title", "evidence", "ask"}, f) {
+						return nil, bad("Unknown field: %s.%s", at, f)
+					}
+					if err := text(x, at+"."+f, 500); err != nil {
+						return nil, err
+					}
+				}
+				if t, _ := item["title"].(string); strings.TrimSpace(t) == "" {
+					return nil, bad("%s.title is required", at)
+				}
+			}
+		default:
+			return nil, bad("Unknown field: %s.%s", k, name)
+		}
+	}
+	if len(obj) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(obj) // keys come out sorted, so equal objects give equal text
+	if err != nil {
+		return nil, bad("%s is not valid", k)
+	}
+	return string(raw), nil
+}
+
 func validStamp(s string) bool { _, err := time.Parse(time.RFC3339, s); return err == nil }
 
 // newNote is a note supplied in a request. ID is set when the item was copied from a GET
@@ -385,6 +451,7 @@ var fields = map[string]fieldDef{
 	"replyDismissed":   {"reply_dismissed", vDate},
 	"adoption":         {"adoption", vGroup(adoptionKeys)},
 	"engagement":       {"engagement", vGroup(engagementKeys)},
+	"recommendations":  {"recommendations", vRecs},
 	// The account's open renewals. Like "extra_notes", they are rows of their own (see opps.go).
 	"opportunities": {"opportunities", vOpps},
 }
@@ -635,6 +702,8 @@ func (r row) col(c string) any {
 		return r.Adoption
 	case "engagement":
 		return r.Engagement
+	case "recommendations":
+		return r.Recommendations
 	}
 	return nil
 }
@@ -1287,7 +1356,7 @@ func (a *App) exportData() (map[string]any, error) {
 			"lastGongMine": r.LastGongMine, "lastEngDate": r.LastEngDate, "lastEngType": r.LastEngType, "lastEngSubject": r.LastEngSubject,
 			"contactStatus": r.ContactStatus, "lastContact": r.LastContact, "lastChannel": r.LastChannel,
 			"nextFollowup": r.NextFollowup, "followupNote": r.FollowupNote, "replyDismissed": r.ReplyDismissed,
-			"adoption": p.Adoption, "engagement": p.Engagement,
+			"adoption": p.Adoption, "engagement": p.Engagement, "recommendations": p.Recommendations,
 			"opportunities": exportOpps(r.Opps), "contacts": exportContacts(r.Contacts),
 		})
 	}

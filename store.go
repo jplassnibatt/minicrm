@@ -203,6 +203,7 @@ var addedColumns = [][2]string{
 	{"sf_updated_at", "TEXT"}, // last time the account was read from Salesforce with the sf CLI
 	{"sf_pushed_at", "TEXT"},  // last time a change typed here was written to Salesforce
 	{"sf_pushed_what", "TEXT NOT NULL DEFAULT ''"},
+	{"recommendations", "TEXT NOT NULL DEFAULT ''"}, // written by the AI, shown in the Hernan view
 }
 
 const accountCols = `id, name, arr, term_end, autorenew, account_owner, renewal_status, ews, renewal_manager,
@@ -213,7 +214,7 @@ const accountCols = `id, name, arr, term_end, autorenew, account_owner, renewal_
   sf_id, pd_arr, country, team, active_subdomains, subdomain, ews_m1, ews_m3, ews_m6, ews_as_of,
   last_gong_mine, last_eng_date, last_eng_type, last_eng_subject,
   contact_status, last_contact, last_channel, next_followup, followup_note, reply_dismissed,
-  adoption, engagement, sf_updated_at, sf_pushed_at, sf_pushed_what`
+  adoption, engagement, sf_updated_at, sf_pushed_at, sf_pushed_what, recommendations`
 
 // querier is satisfied by both *sql.DB and *sql.Tx.
 type querier interface {
@@ -337,7 +338,7 @@ func scanRow(s scanner) (row, error) {
 		&r.SfID, &r.PdArr, &r.Country, &r.Team, &r.ActiveSubdomains, &r.Subdomain, &r.EwsM1, &r.EwsM3, &r.EwsM6, &r.EwsAsOf,
 		&r.LastGongMine, &r.LastEngDate, &r.LastEngType, &r.LastEngSubject,
 		&r.ContactStatus, &r.LastContact, &r.LastChannel, &r.NextFollowup, &r.FollowupNote, &r.ReplyDismissed,
-		&r.Adoption, &r.Engagement, &r.SfUpdatedAt, &r.SfPushedAt, &r.SfPushedWhat)
+		&r.Adoption, &r.Engagement, &r.SfUpdatedAt, &r.SfPushedAt, &r.SfPushedWhat, &r.Recommendations)
 	return r, err
 }
 

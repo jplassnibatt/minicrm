@@ -203,7 +203,8 @@
       // what the CSM tracks by hand
       t: { status: row.contactStatus || 'Not contacted', lastContact: row.lastContact || null, lastChannel: row.lastChannel || '', nextFollowup: row.nextFollowup || null,
         followupNote: row.followupNote || '', replyDismissed: row.replyDismissed || null, notes: row.details || '', history: row.contacts || [] },
-      ad: row.adoption && typeof row.adoption === 'object' ? row.adoption : null, row,
+      ad: row.adoption && typeof row.adoption === 'object' ? row.adoption : null,
+      recs: row.recommendations && typeof row.recommendations === 'object' ? row.recommendations : null, row,
     });
   }
   // The view model of every account.
@@ -504,28 +505,11 @@
     return `<div class="hn-ctx"><div class="hn-ctx-note"><div class="k">Open Salesforce tasks (${list.length})</div>${list.map(t => `<div class="hn-trow"><span>${esc(t.subj)}</span><span class="num ${t.due < today ? 'hn-red' : ''}">${noDue(t.due) ? 'No due date' : fmtDate(t.due)}${taskLink(t.id)}</span></div>`).join('')}</div></div>`;
   }
 
-  // ---------------------------------------------------------------- plans, adoption signals and recommendations (gated by plan)
-  // What each plan includes comes from the vendor's public plan datasheets.
-  const PLAN_MAP = {
-    business_2021: { k: 'business', label: 'Business' },
-    customer_service_business: { k: 'business', label: 'Customer Service Business', assumed: true },
-    professional_2020_12: { k: 'professional', label: 'Professional' },
-    digital_operations_2021: { k: 'digops', label: 'Digital Operations' },
-    customer_service_digops: { k: 'digops', label: 'Customer Service Digital Operations', assumed: true },
-    enterprise_2023_08: { k: 'enterprise', label: 'Enterprise' },
-  };
-  const planInfo = sku => PLAN_MAP[sku] || { k: 'legacy', label: sku ? `${sku} (legacy or special plan)` : 'Unknown plan' };
-  const ENT = { // how each plan gets the feature: included, add-on, limited, or not available
-    aiops: { professional: 'addon', business: 'addon', digops: 'included', enterprise: 'addon' },
-    runbook: { professional: 'none', business: 'addon', digops: 'addon', enterprise: 'addon' },
-    stakeholders: { professional: 'addon', business: 'addon', digops: 'included', enterprise: 'included' },
-  };
+  // ---------------------------------------------------------------- usage figures and the AI's recommendations
   const fmtDur = sec => (!has(sec) ? '-' : sec < 90 ? `${Math.round(sec)} s` : sec < 5400 ? `${Math.round(sec / 60)} min` : `${(sec / 3600).toFixed(1)} h`);
-  const ratio = (a, b) => (!has(a) || !b ? null : a / b);
   const AD_KEYS = ['plan', 'users', 'users30', 'contracted', 'deployedPct', 'recv', 'notRecv', 'services', 'unused', 'schedules', 'usedSched', 'integN', 'mobile', 'sso',
     'atta', 'attr', 'incMonth', 'inc3m', 'evEnt', 'evPct', 'readOnly'];
-  // The account's plan and usage figures with every key present: null is "not known", and a
-  // rule that needs a figure does not fire without it.
+  // The account's usage figures with every key present: null is "not known".
   function adoptionOf(a) {
     if (!a.ad) return null;
     const ad = {};
@@ -534,60 +518,25 @@
     ad.integ = Array.isArray(a.ad.integ) ? a.ad.integ : [];
     return ad;
   }
-  function adoptionRecs(e) {
-    const ad = adoptionOf(e.a);
-    if (!ad) return [];
-    const plan = planInfo(ad.plan), out = [];
-    const add = (type, sev, title, evidence, ask) => out.push({ type, sev, title, evidence, ask });
-    const act = (ad.recv || 0) + (ad.notRecv || 0);
-    // seats
-    if (ad.deployedPct !== null && ad.contracted) {
-      if (ad.deployedPct < 70) add('adopt', ad.deployedPct < 50 ? 3 : 2, 'Licenses underused', `${ad.users} of ${ad.contracted} contracted users deployed (${ad.deployedPct}%)`, 'Which teams still need onboarding, and what is blocking them?');
-      else if (ad.deployedPct > 105) add('expand', 1, 'Above contracted seats', `${ad.users} users on ${ad.contracted} contracted seats`, 'Worth a conversation with the AE about a true-up.');
-    }
-    if (ad.users30 && ad.users !== null && (ad.users - ad.users30) / ad.users30 <= -0.05) add('adopt', 3, 'Users are dropping', `${ad.users30} → ${ad.users} users in 30 days`, 'What changed: reorg, tool consolidation, or a competing tool?');
-    // who actually gets paged
-    if (act >= 20 && ad.notRecv / act >= 0.5) {
-      add('adopt', 2, 'Most active users never receive alerts', `${ad.notRecv} of ${act} active users haven’t received an alert in 90 days`, 'Are they stakeholders, or missing from schedules and escalation policies?');
-      if (ENT.stakeholders[plan.k] === 'addon' && ad.readOnly === 0) add('expand', 1, 'Stakeholder licenses may fit', `${ad.notRecv} active users aren’t paged and there are no stakeholder users`, 'If they only need visibility, stakeholder licenses are the add-on for that.');
-    }
-    // hygiene
-    if (ad.services >= 10 && ratio(ad.unused, ad.services) >= 0.15) add('adopt', 1, 'Unused services', `${ad.unused} of ${ad.services} services are marked unused`, 'Clean up, or are alerts not routed to them?');
-    if (ad.schedules >= 10 && has(ad.usedSched) && ratio(ad.usedSched, ad.schedules) < 0.75) add('adopt', 1, 'Schedules not in use', `${ad.usedSched} of ${ad.schedules} schedules in use`, 'Are teams still managing on-call somewhere else?');
-    if (ad.atta !== null && ad.atta > 900) add('adopt', ad.atta > 3600 ? 3 : 2, 'Slow acknowledgment', `average ack ${fmtDur(ad.atta)} · resolve ${fmtDur(ad.attr)} (30 days)`, 'Where do pages go unanswered: escalation timeouts, notification rules, or noise?');
-    if (ad.sso === false) add('adopt', 1, 'SSO not enabled', 'SSO is included in every plan', 'Is there a security requirement or a blocker?');
-    if (ad.users >= 20 && ad.mobile !== null && ad.mobile / ad.users < 0.5) add('adopt', 1, 'Low mobile app adoption', `${ad.mobile} mobile apps for ${ad.users} users`, 'Do responders get paged reliably when away from a desk?');
-    // AIOps
-    const entitled = (ad.evEnt || 0) > 0;
-    if (entitled) {
-      if (ad.evPct !== null && ad.evPct < 30) add('adopt', 3, 'AIOps paid for but barely used', `${Math.round(ad.evPct)}% of the allocated events used this term`, 'Are alert grouping, suppression and orchestration configured?');
-      else if (ad.evPct !== null && ad.evPct >= 85) add('expand', 2, 'Close to the AIOps event allowance', `${Math.round(ad.evPct)}% of allocated events used`, 'Plan the next event tier before they hit the cap.');
-    } else if (has(ad.evEnt) && ENT.aiops[plan.k] === 'addon' && (ad.inc3m || 0) >= 600) {
-      add('expand', 2, 'AIOps add-on fits (not in their plan)', `${ad.inc3m} incidents in the last 3 months`, 'Is alert noise a pain point? Grouping, suppression and advanced orchestration need the AIOps add-on.');
-    } else if (ENT.aiops[plan.k] === 'included') {
-      add('verify', 2, 'AIOps features come with this plan', 'Digital Operations includes noise reduction and event orchestration', 'Are alert grouping, suppression and event orchestration configured?');
-    }
-    // workflows and chat, by plan
-    if (plan.k === 'professional') add('expand', 1, 'Workflows are capped on Professional', 'Professional includes one workflow (the Major Incident template, limited triggers and actions)', 'Do they need more automation than that? Business lifts the cap.');
-    else if (['business', 'digops', 'enterprise'].includes(plan.k)) add('verify', 2, 'Incident Workflows and Slack/Teams are included', plan.k === 'enterprise' ? 'Includes conditionals, loops, delays and incident tasks' : 'Included in the plan', 'Which workflows run today (channels, responders, status updates)? Do responders manage incidents from Slack or Teams?');
-    if (ENT.runbook[plan.k] === 'addon' && (ad.inc3m || 0) >= 1000) add('expand', 1, 'Runbook Automation add-on', `${ad.inc3m} incidents in 3 months`, 'Are there repetitive diagnostics or fixes worth automating?');
-    const order = { adopt: 0, verify: 1, expand: 2 };
-    return out.sort((x, y) => (y.sev - x.sev) || (order[x.type] - order[y.type])).slice(0, 8);
+  const REC_GROUPS = [['adopt', 'Adoption · included in their plan'], ['verify', 'To verify with the customer'], ['expand', 'Expansion · not in their plan (for the AE)']];
+  // What the AI wrote for the account (its "recommendations" field): the plan in words and up
+  // to three items per group. Nothing here is worked out by this page.
+  function recsOf(a) {
+    const r = a.recs;
+    if (!r) return null;
+    const out = { plan: typeof r.plan === 'string' ? r.plan : '', asOf: day(r.asOf) };
+    REC_GROUPS.forEach(([k]) => { out[k] = (Array.isArray(r[k]) ? r[k] : []).filter(x => x && x.title).slice(0, 3); });
+    return out;
   }
-  // A request for the AI to look deeper into one account's usage.
-  function adoptionPrompt(e) {
-    const ad = adoptionOf(e.a), plan = planInfo(ad.plan);
-    const addon = !has(ad.evEnt) ? '' : ad.evEnt > 0 ? ' with the AIOps add-on' : ' without the AIOps add-on';
-    return `Analyze ${e.a.name}’s adoption in depth from the product usage data: ack rate, alerts per incident, busiest services, alert grouping and event orchestration. They are on ${plan.label}${addon}, so only recommend features their plan includes and list the rest as expansion.`;
-  }
-  function adoptionHtml(e) {
-    if (!anyAdoption) return '';
-    const ad = adoptionOf(e.a);
-    if (!ad) return '<div class="hn-ctx"><div class="hn-ctx-note muted">No plan or usage data for this account.</div></div>';
-    const plan = planInfo(ad.plan), recs = adoptionRecs(e), na = '-';
+  // A request for the AI to fill in one account's recommendations.
+  const adoptionPrompt = e => `Update ${e.a.name} in MiniCRM and fill in its recommendations: the plan in words, and up to 3 items each for adoption (included in their plan), to verify with the customer, and expansion (not in their plan, for the AE). Each item needs a title, the evidence and a question to ask.`;
+  // `btn` is set by Main view, which shows the block for every account and handles the button itself.
+  function adoptionHtml(e, btn) {
+    const ad = adoptionOf(e.a), recs = recsOf(e.a), na = '-';
+    if (!btn && !anyAdoption && !recs) return '';
     const box = (k, v, sub) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub) || '&nbsp;'}</div></div>`;
-    const act = (ad.recv || 0) + (ad.notRecv || 0);
-    const grid = [
+    const act = ad ? (ad.recv || 0) + (ad.notRecv || 0) : 0;
+    const grid = !ad ? '' : [
       box('Users', ad.users ?? na, ad.contracted ? `of ${ad.contracted} contracted${ad.deployedPct !== null ? ` · ${ad.deployedPct}%` : ''}` : ''),
       box('Paged users (90d)', act ? `${ad.recv ?? 0}` : na, act ? `of ${act} active users` : ''),
       box('Services', ad.services ?? na, ad.unused !== null ? `${ad.unused} unused` : ''),
@@ -598,18 +547,25 @@
       box('Integrations', ad.integN || na, ad.integ.slice(0, 3).join(', ')),
       box('Mobile · SSO', `${ad.mobile ?? na} · ${!has(ad.sso) ? na : ad.sso ? 'on' : 'off'}`, 'mobile apps · single sign-on'),
     ].join('');
-    const group = (type, title) => {
-      const l = recs.filter(r => r.type === type);
-      return l.length ? `<div class="hn-rec-h">${title}</div><ul>${l.map(r => `<li><b>${esc(r.title)}</b> <span class="muted">· ${esc(r.evidence)}</span><div class="ask">Ask: ${esc(r.ask)}</div></li>`).join('')}</ul>` : '';
+    const group = ([type, title]) => {
+      const l = recs ? recs[type] : [];
+      return l.length ? `<div class="hn-rec-h">${title}</div><ul>${l.map(r => `<li><b>${esc(r.title)}</b>${r.evidence ? ` <span class="muted">· ${esc(r.evidence)}</span>` : ''}${r.ask ? `<div class="ask">Ask: ${esc(r.ask)}</div>` : ''}</li>`).join('')}</ul>` : '';
     };
-    const planLine = `Plan: <b>${esc(plan.label)}</b>${plan.assumed ? ' <span class="muted">(assumed Business-level with ticketing integration)</span>' : ''}${ad.plans.length > 1 ? ` <span class="muted">· mixed plans across subdomains: ${esc(ad.plans.join(', '))}</span>` : ''}`;
+    const planLine = `Plan: ${recs && recs.plan ? `<b>${esc(recs.plan)}</b>` : '<span class="muted">not filled in yet</span>'}${ad && ad.plans.length > 1 ? ` <span class="muted">· mixed plans across subdomains: ${esc(ad.plans.join(', '))}</span>` : ''}`;
+    const lists = REC_GROUPS.map(group).join('');
+    const state = !recs ? 'Recommendations are not filled in yet. Ask the AI to update this account.'
+      : `${lists ? '' : 'The AI found nothing to recommend. '}Filled in by the AI${recs.asOf ? ' on ' + fmtDate(recs.asOf) : ''}.`;
     return `<details class="hn-ctx hn-adopt"><summary>Adoption &amp; recommendations</summary>
-      <div class="hn-ctx-note">${planLine}</div><div class="hn-ad-grid">${grid}</div>
-      ${plan.k === 'legacy' ? '<div class="hn-ctx-note muted">Legacy or special plan: only the items that do not depend on the plan are shown.</div>' : ''}
-      ${group('adopt', 'Adoption · included in their plan')}${group('verify', 'To verify with the customer')}${group('expand', 'Expansion · not in their plan (for the AE)')}
-      ${recs.length ? '' : '<div class="hn-ctx-note muted">No flags from the data we have.</div>'}
-      <div class="hn-ctx-note"><button type="button" class="hn-qa" data-hn="copyprompt" data-v="${e.a.id}">Copy a deep-dive request for the AI</button></div></details>`;
+      <div class="hn-ctx-note">${planLine}</div>${grid ? `<div class="hn-ad-grid">${grid}</div>` : '<div class="hn-ctx-note muted">No usage data for this account.</div>'}
+      ${lists}
+      <div class="hn-ctx-note muted">${state}</div>
+      <div class="hn-ctx-note"><button type="button" class="hn-qa" ${btn || `data-hn="copyprompt" data-v="${e.a.id}"`}>Copy a request for the AI to fill this in</button></div></details>`;
   }
+  // For the account panel of Main view (app.js): the same block for an account as the API sends it.
+  window.HernanAdoption = {
+    html: row => adoptionHtml({ a: { id: row.id, name: row.name, ad: row.adoption || null, recs: row.recommendations || null } }, 'id="adopt-copy"'),
+    copy: row => B.copy(adoptionPrompt({ a: row }), 'Copied. Paste it into your AI assistant.'),
+  };
 
   // ---------------------------------------------------------------- meetings and post-call notes
   const TAIL = /\s+(and|or|to|the|a|an|of|with|for|in|on|by|so|that|as|at)$/i;
@@ -653,13 +609,14 @@
     const facts = `<div class="hn-ficha-facts">${cell('ARR', fmtMoney(a.arr))}${cell('Renewal', `${rnw}${a.renewalFlag === 'No status yet' ? '' : `<span class="hn-fc-sub">${flagTag(a.renewalFlag)}</span>`}`)}${cell('EWS', has(a.ews) ? ewsCell(a) : '-')}${w ? cell('Worst case', `<span class="hn-red">−${fmtMoney(w)}</span>`) : ''}${cell('Last contact', lcv)}</div>`;
     const row = (k, v) => (v ? `<div class="hn-frow"><span class="k">${k}</span>${v}</div>` : '');
     const tk = activity.tasks.filter(t => t.acct === a.id);
-    const recs = adoptionRecs(e).filter(r => r.type !== 'verify').slice(0, 3);
+    const ai = recsOf(a); // "Worth raising": the AI's first adoption and expansion items
+    const recs = ai ? [...ai.adopt.map(r => ({ ...r, type: 'adopt' })), ...ai.expand.map(r => ({ ...r, type: 'expand' }))].slice(0, 3) : [];
     return `<div class="hn-ficha">${facts}
       ${row('Next step' + (a.nextStepDate ? ' · ' + fmtDate(a.nextStepDate) : ''), a.nextStep ? esc(clipText(a.nextStep, 240)) : '')}
       ${row('Current status' + (a.currentStatusDate ? ' · ' + fmtDate(a.currentStatusDate) : ''), a.currentStatus ? esc(clipText(a.currentStatus, 280)) : '')}
       ${row('Open tasks', tk.length ? tk.map(t => esc(t.subj) + ' · ' + (noDue(t.due) ? 'no due date' : fmtDate(t.due))).join(' · ') : '')}
       ${row('Last call · ' + (call ? fmtDate(B.dayOf(call.start)) : ''), call ? `${esc(clipText(call.brief, 320))} ${callLink(call.url, 'Gong ↗')}` : '')}
-      ${row('Worth raising', recs.map(r => `<span class="hn-rec ${r.type}" title="${esc(r.evidence)}">${esc(r.title)}</span>`).join(' '))}
+      ${row('Worth raising', recs.map(r => `<span class="hn-rec ${r.type}" title="${esc(r.evidence || '')}">${esc(r.title)}</span>`).join(' '))}
       <div class="hn-acts"><button type="button" class="btn ghost" data-hn="acct" data-v="${a.id}">Open full account</button>${extra}</div></div>`;
   }
   // The link to a recorded call: named after Gong when that is where it leads.

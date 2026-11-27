@@ -591,7 +591,7 @@ async function renderNotes() {
 const FIELD_LABELS = { apiKey: 'API key', bucket: 'Bucket', risk: 'Risk flag', cadence: 'Cadence', notes: 'Notes', details: 'Details', mtmComments: 'MTM comments', mtmSync: 'Salesforce sync', renewalManager: 'Renewal manager', renewalManagerLink: 'Renewal manager link', contract: 'Contract update', arr: 'ARR', termEnd: 'Term end', autorenew: 'AutoRenew', accountOwner: 'Account Owner', accountLink: 'Account link', accountOwnerLink: 'Account Owner link', slackChannel: 'Slack channel', renewalStatus: 'Renewal status', ews: 'EWS', import: 'Import', asOfDate: 'Day-count date', created: 'Created', deleted: 'Deleted', name: 'Name', lastEmail: 'Last email', lastGong: 'Last Gong',
   opportunities: 'Open renewals', contact: 'Contact log', sfId: 'Salesforce Id', pdArr: 'PD ARR', country: 'Country', team: 'Team', activeSubdomains: 'Active subdomains', subdomain: 'Subdomain',
   ewsM1: 'EWS 1 month ago', ewsM3: 'EWS 3 months ago', ewsM6: 'EWS 6 months ago', ewsAsOf: 'EWS date', lastGongMine: 'My last Gong call', lastEngDate: 'Last engagement', lastEngType: 'Last engagement type', lastEngSubject: 'Last engagement subject',
-  contactStatus: 'Contact status', lastContact: 'Last contact', lastChannel: 'Last channel', nextFollowup: 'Next follow-up', followupNote: 'Follow-up task', replyDismissed: 'Reply dismissed', adoption: 'Adoption', engagement: 'Engagement',
+  contactStatus: 'Contact status', lastContact: 'Last contact', lastChannel: 'Last channel', nextFollowup: 'Next follow-up', followupNote: 'Follow-up task', replyDismissed: 'Reply dismissed', adoption: 'Adoption', engagement: 'Engagement', recommendations: 'Recommendations',
   riskMostLikely: 'Risk, most likely', riskBest: 'Risk, best case', riskWorst: 'Risk, worst case', csgNotes: 'CSG notes', stage: 'Stage', closeDate: 'Close date', termType: 'Term type', type: 'Type', renewalRep: 'Renewal rep', renewalRepManager: 'Renewal rep manager', renewalAmount: 'Renewal amount', nextStep: 'Next step', nextStepDate: 'Next step date', currentStatus: 'Current status', currentStatusDate: 'Current status date' };
 // "opportunity.csgNotes" is a field of one of the account's open renewals.
 const fieldLabel = f => (f.startsWith('opportunity.') ? 'Renewal: ' + (FIELD_LABELS[f.slice(12)] || f.slice(12)) : FIELD_LABELS[f] || f);
@@ -734,7 +734,8 @@ async function render() {
 const linked = (text, url) => (/^https?:\/\//i.test(url || '') ? `<a class="ext" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>` : esc(text));
 // Free text where [name](https://…) becomes a link. Escaped first, and only http(s) is linked.
 // Bare web addresses become links too.
-const mdLinks = s => esc(s).replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<]*[^\s<.,;:!?)]/gi,
+// The link text may hold one level of brackets, as call titles do: [A <> B [Planning call]](https://…).
+const mdLinks = s => esc(s).replace(/\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s<]*[^\s<.,;:!?)]/gi,
   (m, text, url) => `<a class="ext" href="${url || m}" target="_blank" rel="noopener noreferrer">${text || m}</a>`);
 // Boxes that hold a name and its link together as [Name](https://…); the two are stored apart.
 const drawerTitleHtml = a => `<h2>${linked(a.name, a.accountLink)}</h2>
@@ -817,6 +818,7 @@ function drawerHtml(a) {
         <div class="field"><span>Current risk</span><div class="seg" id="risk-seg">${seg}</div></div>
         <label class="field"><span>Cadence</span><select id="f-cadence"><option value="">Not set</option>${state.meta.cadenceOptions.map(o => `<option ${a.cadence === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
         <div class="field"><span>Details</span><div class="note-text">${a.details ? mdLinks(a.details) : '<span class="muted">None yet. Your AI assistant writes them when it updates this account.</span>'}</div></div>
+        ${state.layout === 'main' ? HernanAdoption.html(a) : ''}
       </div>
       ${a.termType === 'Evergreen' || a.mtmComments ? `<div>
         <label class="field"><span>MTM comments</span>
@@ -936,6 +938,7 @@ $('#drawer').addEventListener('click', e => {
     }, 'MTM comments refreshed from Salesforce', true).then(a => { if (!a) { btn.disabled = false; btn.textContent = 'Refresh from Salesforce'; } });
   }
   if (e.target.closest('#acct-update')) return Book.openUpdateRequest(state.account);
+  if (e.target.closest('#adopt-copy')) return HernanAdoption.copy(state.account);
   const risk = e.target.closest('[data-risk]');
   if (risk) return save(patch({ risk: risk.dataset.risk || null }), 'Risk flag saved', true);
   if (e.target.closest('#note-add')) {

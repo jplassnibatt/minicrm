@@ -156,6 +156,7 @@ type row struct {
 	ReplyDismissed   *string
 	Adoption         string // JSON object, "" when not set
 	Engagement       string // JSON object, "" when not set
+	Recommendations  string // JSON object written by the AI, "" when not set
 	Opps             []Opportunity
 	Contacts         []contactItem // newest first
 }
@@ -241,10 +242,11 @@ type Account struct {
 	NextFollowup     *string         `json:"nextFollowup"`
 	FollowupNote     string          `json:"followupNote"`
 	ReplyDismissed   *string         `json:"replyDismissed"`
-	Adoption         json.RawMessage `json:"adoption"`      // object or null
-	Engagement       json.RawMessage `json:"engagement"`    // object or null
-	Opportunities    []Opportunity   `json:"opportunities"` // open renewals, earliest close date first
-	Contacts         []contactItem   `json:"contacts"`      // the contact log, newest first
+	Adoption         json.RawMessage `json:"adoption"`        // object or null
+	Engagement       json.RawMessage `json:"engagement"`      // object or null
+	Recommendations  json.RawMessage `json:"recommendations"` // object or null
+	Opportunities    []Opportunity   `json:"opportunities"`   // open renewals, earliest close date first
+	Contacts         []contactItem   `json:"contacts"`        // the contact log, newest first
 }
 
 // rawOrNull returns stored JSON text as is, or JSON null when nothing is stored.
@@ -323,7 +325,7 @@ func present(r row, asOf string) Account {
 		LastGongMine: r.LastGongMine, LastEngDate: r.LastEngDate, LastEngType: r.LastEngType, LastEngSubject: r.LastEngSubject,
 		ContactStatus: r.ContactStatus, LastContact: r.LastContact, LastChannel: r.LastChannel,
 		NextFollowup: r.NextFollowup, FollowupNote: r.FollowupNote, ReplyDismissed: r.ReplyDismissed,
-		Adoption: rawOrNull(r.Adoption), Engagement: rawOrNull(r.Engagement),
+		Adoption: rawOrNull(r.Adoption), Engagement: rawOrNull(r.Engagement), Recommendations: rawOrNull(r.Recommendations),
 		Opportunities: r.Opps, Contacts: r.Contacts,
 	}
 	if a.SfID == "" {
