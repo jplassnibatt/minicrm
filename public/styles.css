@@ -1086,6 +1086,9 @@ html[data-layout="main"] {
 }
 html[data-layout="main"] .hn .panel { overflow: hidden; }
 html[data-layout="main"] .btn.ghost { background: transparent; color: var(--muted); }
+/* Today: a click anywhere on a row that names an account opens the account (main.js), as on the account tables. */
+html[data-layout="main"] .hn :is(.hn-row, tbody tr):has([data-hn="acct"]) { cursor: pointer; }
+html[data-layout="main"] .hn .hn-row:has([data-hn="acct"]):hover { background: var(--surface-2); }
 /* The chart of ARR by fiscal quarter above Main view's account tables (app.js); its bars are Haroldo's. */
 .fq-panel { margin-bottom: 18px; padding: 12px 14px; }
 .fq-panel h2 { margin: 0 0 8px; color: var(--muted); font-size: 13px; font-weight: 600; }

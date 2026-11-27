@@ -21,6 +21,13 @@
       from('felipe', 'notes'),
     ],
   });
+  // Today: a click anywhere on a row that names an account opens the account, as on the account
+  // tables. The row's own buttons and links keep their action; the name button is Hernan's.
+  $('#content').addEventListener('click', e => {
+    if (state.layout !== 'main' || state.view !== 'today' || e.target.closest('a, button, input, select, textarea, summary')) return;
+    const row = e.target.closest('.hn-row, .hn tbody tr'), name = row && row.querySelector('[data-hn="acct"]');
+    if (name) openDrawer(name.dataset.v);
+  });
   // First in the View list, and so the view MiniCRM opens with the first time (route in app.js).
   layoutKeys.unshift(layoutKeys.pop());
 })();
