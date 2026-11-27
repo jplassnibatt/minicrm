@@ -528,6 +528,23 @@ func adoptionOf(rows []sfRec) map[string]any {
 		out["sso"] = false
 	}
 	out["support"] = sfText(p, "CustomerSupportLevel__c")
+	// Several active subdomains: the same figures for each one alone, with its ARR and EWS.
+	if len(rows) > 1 {
+		list := make([]any, 0, len(rows))
+		for _, r := range rows {
+			s := adoptionOf([]sfRec{r})
+			delete(s, "plans")
+			delete(s, "subs")
+			if n, ok := sfNum(r["PD_ARR__c"]); ok {
+				s["arr"] = n
+			}
+			if n, ok := sfNum(r["subdomain_EWS__c"]); ok {
+				s["ews"] = n
+			}
+			list = append(list, s)
+		}
+		out["bySub"] = list
+	}
 	return out
 }
 

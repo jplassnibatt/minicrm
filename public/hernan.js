@@ -542,8 +542,10 @@
     const ad = adoptionOf(e.a), recs = recsOf(e.a), na = '-';
     if (!btn && !anyAdoption && !recs) return '';
     const box = (k, v, sub) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub) || '&nbsp;'}</div></div>`;
-    const act = ad ? (ad.recv || 0) + (ad.notRecv || 0) : 0;
-    const grid = !ad ? '' : [
+    const gridOf = ad => {
+      if (!ad) return '<div class="hn-ctx-note muted">No usage data for this account.</div>';
+      const act = (ad.recv || 0) + (ad.notRecv || 0);
+      return `<div class="hn-ad-grid">${[
       box('Users', ad.users ?? na, ad.contracted ? `of ${ad.contracted} contracted${ad.deployedPct !== null ? ` · ${ad.deployedPct}%` : ''}` : ''),
       box('Paged users (90d)', act ? `${ad.recv ?? 0}` : na, act ? `of ${act} active users` : ''),
       box('Services', ad.services ?? na, ad.unused !== null ? `${ad.unused} unused` : ''),
@@ -553,7 +555,27 @@
       box('AIOps add-on', !has(ad.evEnt) ? na : ad.evEnt > 0 ? 'Yes' : 'No', ad.evEnt > 0 && ad.evPct !== null ? `${Math.round(ad.evPct)}% of events used` : ''),
       box('Integrations', ad.integN || na, ad.integ.slice(0, 3).join(', ')),
       box('Mobile · SSO', `${ad.mobile ?? na} · ${!has(ad.sso) ? na : ad.sso ? 'on' : 'off'}`, 'mobile apps · single sign-on'),
-    ].join('');
+      ].join('')}</div>`;
+    };
+    // Main view only: one card per open opportunity, and a tab per active subdomain when
+    // the account has several ("bySub" in its usage figures).
+    const subKey = s => str(s).toLowerCase().replace(/\.pagerduty\.com$/, '');
+    const amt = n => (!has(n) ? na : n < 0 ? '−' + fmtMoneyFull(-n) : fmtMoneyFull(n));
+    const line = (k, t) => (str(t) ? `<div class="k">${k}</div><div class="t">${esc(t)}</div>` : '');
+    const oppCard = withSub => o => {
+      const url = B.sfUrl('Opportunity', o.sfId);
+      return `<div class="hn-ctx-note hn-opp"><div>${url ? B.ext(esc(o.name || 'Opportunity') + ' ↗', url, 'Open in Salesforce') : `<b>${esc(o.name || 'Opportunity')}</b>`}${withSub && o.subdomain ? ` <span class="muted">· ${esc(o.subdomain)}</span>` : ''}</div>
+        <div class="s">${[o.type, o.stage, o.termEnd ? 'term end ' + fmtDate(o.termEnd) : '', o.termType, has(o.autorenew) ? `auto-renew ${o.autorenew ? 'yes' : 'no'}` : '', o.renewalStatus ? 'status ' + o.renewalStatus : ''].filter(Boolean).map(esc).join(' · ')}</div>
+        <div class="s">Renewal amount ${amt(o.renewalAmount)} · risk: most likely ${amt(o.riskMostLikely)}, best ${amt(o.riskBest)}, worst ${amt(o.riskWorst)}</div>
+        ${line('Next step', o.nextStep)}${line('Current status', o.currentStatus)}${line('CSG notes', o.csgNotes)}</div>`;
+    };
+    const oppsHtml = (list, withSub) => (list.length ? `<div class="hn-rec-h">Open opportunities (${list.length})</div>${list.map(oppCard(withSub)).join('')}` : '');
+    const opps = btn ? e.opps || [] : [];
+    const subs = btn && e.a.ad && Array.isArray(e.a.ad.bySub) && e.a.ad.bySub.length > 1 ? e.a.ad.bySub : [];
+    const tabs = subs.length ? `<div class="hn-ctx-note"><div class="seg hn-subtabs" role="group" aria-label="Subdomain">${['All', ...subs.map(s => s.sub || 'No name')].map((n, i) => `<button type="button" data-sub-tab="${i}" class="${i ? '' : 'active'}" aria-pressed="${!i}">${esc(n)}</button>`).join('')}</div></div>` : '';
+    const subPanels = subs.map((s, i) => `<div data-sub-panel="${i + 1}" hidden>
+      <div class="hn-ctx-note">ARR <b>${amt(s.arr)}</b> · Plan <b>${esc(s.plan || na)}</b> · EWS ${ewsCell({ ews: s.ews ?? null, subdomain: s.sub })}</div>
+      ${gridOf(adoptionOf({ ad: s }))}${oppsHtml(opps.filter(o => subKey(o.subdomain) && subKey(o.subdomain) === subKey(s.sub)), false) || '<div class="hn-ctx-note muted">No open opportunity names this subdomain.</div>'}</div>`).join('');
     const group = ([type, title]) => {
       const l = recs ? recs[type] : [];
       return l.length ? `<div class="hn-rec-h">${title}</div><ul>${l.map(r => `<li><b>${esc(r.title)}</b>${r.evidence ? ` <span class="muted">· ${esc(r.evidence)}</span>` : ''}${r.ask ? `<div class="ask">Ask: ${esc(r.ask)}</div>` : ''}</li>`).join('')}</ul>` : '';
@@ -562,15 +584,15 @@
     const lists = REC_GROUPS.map(group).join('');
     const state = !recs ? 'Recommendations are not filled in yet. Ask the AI to update this account.'
       : `${lists ? '' : 'The AI found nothing to recommend. '}Filled in by the AI${recs.asOf ? ' on ' + fmtDate(recs.asOf) : ''}.`;
-    return `<details class="hn-ctx hn-adopt"><summary>Adoption &amp; recommendations</summary>
-      <div class="hn-ctx-note">${planLine}</div>${grid ? `<div class="hn-ad-grid">${grid}</div>` : '<div class="hn-ctx-note muted">No usage data for this account.</div>'}
+    return `<details class="hn-ctx hn-adopt"${subs.length ? ' open' : ''}><summary>Adoption &amp; recommendations${subs.length ? ` <span class="muted">· ${subs.length} subdomains</span>` : ''}${opps.length ? ` <span class="muted">· ${opps.length} open ${opps.length === 1 ? 'opportunity' : 'opportunities'}</span>` : ''}</summary>
+      ${tabs}<div data-sub-panel="0"><div class="hn-ctx-note">${planLine}</div>${gridOf(ad)}${oppsHtml(opps, true)}</div>${subPanels}
       ${lists}
       <div class="hn-ctx-note muted">${state}</div>
       <div class="hn-ctx-note"><button type="button" class="hn-qa" ${btn || `data-hn="copyprompt" data-v="${e.a.id}"`}>Copy a request for the AI to fill this in</button></div></details>`;
   }
   // For the account panel of Main view (app.js): the same block for an account as the API sends it.
   window.HernanAdoption = {
-    html: row => adoptionHtml({ a: { id: row.id, name: row.name, ad: row.adoption || null, recs: row.recommendations || null } }, 'id="adopt-copy"'),
+    html: row => adoptionHtml({ a: { id: row.id, name: row.name, ad: row.adoption || null, recs: row.recommendations || null }, opps: row.opportunities || [] }, 'id="adopt-copy"'),
     copy: row => B.copy(adoptionPrompt({ a: row }), 'Copied. Paste it into your AI assistant.'),
   };
 

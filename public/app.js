@@ -1010,6 +1010,13 @@ $('#drawer').addEventListener('click', e => {
   }
   if (e.target.closest('#acct-update')) return Book.openUpdateRequest(state.account);
   if (e.target.closest('#adopt-copy')) return HernanAdoption.copy(state.account);
+  const subTab = e.target.closest('[data-sub-tab]');
+  if (subTab) {
+    const box = subTab.closest('.hn-adopt');
+    box.querySelectorAll('[data-sub-tab]').forEach(b => { b.classList.toggle('active', b === subTab); b.setAttribute('aria-pressed', b === subTab); });
+    box.querySelectorAll('[data-sub-panel]').forEach(p => { p.hidden = p.dataset.subPanel !== subTab.dataset.subTab; });
+    return;
+  }
   const risk = e.target.closest('[data-risk]');
   if (risk) return save(patch({ risk: risk.dataset.risk || null }), 'Risk flag saved', true);
   if (e.target.closest('#note-add')) {

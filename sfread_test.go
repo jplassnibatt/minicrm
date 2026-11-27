@@ -259,6 +259,12 @@ func TestSFUpdateAll(t *testing.T) {
 	wantAdoption := map[string]any{"plan": "Business", "plans": []any{"Business", "Professional"}, "sub": "acme", "subs": 2.0,
 		"users": 50.0, "contracted": 60.0, "deployedPct": 83.0, "integ": []any{"Slack", "Jira"}, "integN": 2.0, "sso": true,
 		"atta": 95.5, "support": "Premium"}
+	// Two active subdomains: each one's own figures are kept too, highest ARR first.
+	bySub, _ := adoption["bySub"].([]any)
+	delete(adoption, "bySub")
+	if first, _ := bySub[0].(map[string]any); len(bySub) != 2 || first["sub"] != "acme" || first["plans"] != nil {
+		t.Errorf("adoption.bySub = %v, want acme and one more", bySub)
+	}
 	if !reflect.DeepEqual(adoption, wantAdoption) {
 		t.Errorf("adoption = %v\n          want %v", adoption, wantAdoption)
 	}

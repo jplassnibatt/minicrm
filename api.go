@@ -245,6 +245,43 @@ func vGroup(keys []string) validator {
 	}
 }
 
+// vAdoption is vGroup(adoptionKeys) plus "bySub": on an account with several active
+// subdomains, the same figures for each one alone, with its "arr" and "ews".
+func vAdoption(v any, k string) (any, error) {
+	obj, _ := v.(map[string]any)
+	subs, has := obj["bySub"]
+	if !has {
+		return vGroup(adoptionKeys)(v, k)
+	}
+	list, ok := subs.([]any)
+	if !ok || len(list) > 50 {
+		return nil, bad("%s.bySub must be a list of up to 50 objects", k)
+	}
+	subKeys := append([]string{"arr", "ews"}, adoptionKeys...)
+	for i, s := range list {
+		if _, ok := s.(map[string]any); !ok {
+			return nil, bad("%s.bySub must be a list of up to 50 objects", k)
+		}
+		if _, err := vGroup(subKeys)(s, fmt.Sprintf("%s.bySub[%d]", k, i)); err != nil {
+			return nil, err
+		}
+	}
+	rest := map[string]any{}
+	for name, val := range obj {
+		if name != "bySub" {
+			rest[name] = val
+		}
+	}
+	if _, err := vGroup(adoptionKeys)(rest, k); err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(obj) // keys come out sorted, so equal objects give equal text
+	if err != nil {
+		return nil, bad("%s is not valid", k)
+	}
+	return string(raw), nil
+}
+
 // vRecs checks the recommendations the AI wrote for an account: the plan in words, the day
 // they were written, one line on why the account needs attention now, and up to three items in each of "adopt", "verify" and "expand". An
 // item has a title and may have the evidence and a question to ask.
@@ -449,7 +486,7 @@ var fields = map[string]fieldDef{
 	"nextFollowup":     {"next_followup", vDate},
 	"followupNote":     {"followup_note", vText(120)},
 	"replyDismissed":   {"reply_dismissed", vDate},
-	"adoption":         {"adoption", vGroup(adoptionKeys)},
+	"adoption":         {"adoption", vAdoption},
 	"engagement":       {"engagement", vGroup(engagementKeys)},
 	"recommendations":  {"recommendations", vRecs},
 	// The account's open renewals. Like "extra_notes", they are rows of their own (see opps.go).
