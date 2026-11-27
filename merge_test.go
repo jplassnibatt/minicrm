@@ -132,12 +132,12 @@ func wantErr(t *testing.T, err error, status int, part string) {
 
 func TestRecommendations(t *testing.T) {
 	a := newMergeApp(t, nil)
-	r, err := a.createAccount(mustJSON(t, `{"name": "Acme", "recommendations": {"plan": "Business", "asOf": "2026-11-26",
+	r, err := a.createAccount(mustJSON(t, `{"name": "Acme", "recommendations": {"plan": "Business", "asOf": "2026-11-26", "why": "Renews in 3 days",
 		"adopt": [{"title": "Unused services", "evidence": "14 of 42", "ask": "Clean up?"}], "expand": []}}`), "ai")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"adopt":[{"ask":"Clean up?","evidence":"14 of 42","title":"Unused services"}],"asOf":"2026-11-26","expand":[],"plan":"Business"}`
+	want := `{"adopt":[{"ask":"Clean up?","evidence":"14 of 42","title":"Unused services"}],"asOf":"2026-11-26","expand":[],"plan":"Business","why":"Renews in 3 days"}`
 	if got := string(present(r, "2026-11-26").Recommendations); got != want {
 		t.Errorf("recommendations = %s\n            want %s", got, want)
 	}

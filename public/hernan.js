@@ -323,6 +323,11 @@
   const PRI_INFO = { 1: ['red', 'SAVE account with a live radar signal. Act first.'], 2: ['amber', 'Radar signal on a non-SAVE account. Act next.'], 3: ['blue', 'SAVE account with no signal today. Light maintenance.'], 4: ['gray', 'No signal today. Routine.'] };
   const priTag = e => `<span class="hn-sig ${PRI_INFO[e.pri][0]}" title="${esc(PRI_INFO[e.pri][1])}">P${e.pri}</span>`;
   const sigTag = s => `<span class="hn-sig ${s.cls}">${esc(s.label)}</span>`;
+  // The Why cell: the signals this page works out, then the reason the AI wrote, when there is one.
+  const whyCell = (e, n) => {
+    const r = recsOf(e.a);
+    return e.signals.slice(0, n).map(sigTag).join('') + (r && r.why ? `<div class="hn-why" title="Written by the AI">AI${r.asOf ? ' · ' + fmtDate(r.asOf) : ''} · ${esc(r.why)}</div>` : '');
+  };
   const nameCell = e => `<button type="button" class="acct-btn" data-hn="acct" data-v="${e.a.id}" title="${esc(e.a.name)}">${esc(e.a.name)}</button>`;
   const bucketTag = a => (a.isM2m ? `<span class="hn-tag b-M2M">M2M ${esc(a.m2mTier)}</span>` : `<span class="hn-tag b-${a.bucket}">${a.bucket}</span>`);
   const flagTag = f => `<span class="hn-tag ${FLAG_CLS[f] || 'fl-upcoming'}">${esc(f)}</span>`;
@@ -423,6 +428,8 @@
     ['intro', 'No contact yet', e => e.lc === null],
   ];
   function goChip(chip) {
+    // Main view keeps its own list: Book of business with the Radar filter and the Why column.
+    if (chip === 'radar' && state.layout === 'main') return window.showMainRadar(RADAR_ANY);
     ui.acc = freshAcc({ chip });
     goPage('accounts');
   }
@@ -524,7 +531,7 @@
   function recsOf(a) {
     const r = a.recs;
     if (!r) return null;
-    const out = { plan: typeof r.plan === 'string' ? r.plan : '', asOf: day(r.asOf) };
+    const out = { plan: typeof r.plan === 'string' ? r.plan : '', why: typeof r.why === 'string' ? r.why : '', asOf: day(r.asOf) };
     REC_GROUPS.forEach(([k]) => { out[k] = (Array.isArray(r[k]) ? r[k] : []).filter(x => x && x.title).slice(0, 3); });
     return out;
   }
@@ -722,7 +729,7 @@
     };
     const mt = meetingsSection(), pc = postCallSection();
     const onRadar = E.filter(e => e.pri <= 2), startList = [...onRadar].sort(sortPriority).slice(0, 5);
-    const startRow = e => `<tr><td>${nameCell(e)}</td><td>${priTag(e)}</td><td>${bucketTag(e.a)}</td><td class="r num">${fmtMoney(e.a.arr)}</td><td>${renewalCell(e)}</td><td class="wrap">${e.signals.slice(0, 2).map(sigTag).join('')}</td><td>${quickBtns(e)}</td></tr>`;
+    const startRow = e => `<tr><td>${nameCell(e)}</td><td>${priTag(e)}</td><td>${bucketTag(e.a)}</td><td class="r num">${fmtMoney(e.a.arr)}</td><td>${renewalCell(e)}</td><td class="wrap">${whyCell(e, 2)}</td><td>${quickBtns(e)}</td></tr>`;
     const startSec = startList.length ? `<div class="panel"><div class="hn-head"><h2>Start here</h2><span class="muted">${onRadar.length > 5 ? `Top 5 of ${onRadar.length} · ` : ''}P1 SAVE with a signal, then P2 any account with a signal · soonest renewal first</span></div>
       ${table(['Account', 'Priority', 'Bucket', ['ARR', true], 'Renewal', 'Why', 'Quick log'], startList.map(startRow))}
       <div class="hn-foot"><button type="button" class="hn-link" data-hn="chip-go" data-v="radar">See every account on radar →</button></div></div>` : '';
@@ -929,7 +936,7 @@
     const head = withWhy ? [...STD_HEAD.slice(0, -1), 'Why', 'Quick log'] : STD_HEAD;
     const row = e => {
       if (!withWhy) return stdRow(e);
-      return stdRow(e, f.chip === 'radar' ? e.signals.map(sigTag).join('')
+      return stdRow(e, f.chip === 'radar' ? whyCell(e)
         : `<span class="hn-sig amber">${e.notesAge === null ? 'No Next Step / Current Status' : `Last update ${e.notesAge}d ago`}</span>`);
     };
     wrap.innerHTML = table(head, slice.map(row), 'No accounts match these filters.') + pager(list.length, f.page, 'acc')
@@ -1870,11 +1877,16 @@
   const RADAR_ANY = 'On radar';
   window.HernanRadar = {
     options: () => [RADAR_ANY, ...RADAR_ROWS.map(r => r.label)],
+    // The Why cell of one account, for Main view's tables (after ids() or ready()).
+    async ready() { await B.ensure(); prep(); },
+    why(id) { const e = E.find(x => x.a.id === id); return e ? whyCell(e) : ''; },
     async ids(choice) {
       await B.ensure();
       prep();
       const row = RADAR_ROWS.find(r => r.label === choice), sig = row && Number(row.k.slice(1));
-      return E.filter(e => (row ? e.signals.some(s => s.id === sig) : e.signals.length)).map(e => e.a.id);
+      // The order of this view's On radar list: priority, then most signals, then largest ARR.
+      return E.filter(e => (row ? e.signals.some(s => s.id === sig) : e.signals.length))
+        .sort((x, y) => (x.pri - y.pri) || (y.signals.length - x.signals.length) || (y.a.arr - x.a.arr)).map(e => e.a.id);
     },
   };
   const amber = () => 'amber';

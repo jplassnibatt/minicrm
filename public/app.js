@@ -129,7 +129,7 @@ const FILTERS = [
   { key: 'hasNotes', label: 'Notes', col: 'notes', main: true, options: () => ['With notes', 'Without notes'], param: v => ['hasNotes', String(v === 'With notes')] },
   // Hernan view's radar criteria (hernan.js). The server does not know them: loadTable asks
   // Hernan's code for the matching accounts and sends their ids.
-  { key: 'radar', label: 'Radar', options: () => HernanRadar.options(), only: () => state.layout === 'main' && state.view === 'buckets' },
+  { key: 'radar', label: 'Radar', options: () => HernanRadar.options(), only: () => state.layout === 'main' && ['buckets', 'book'].includes(state.view) },
 ];
 const PAGE = 50;
 // The columns Main view starts with: the ones Felipe view always shows.
@@ -483,11 +483,25 @@ function columns(all) {
     { id: 'nextFollowup', key: 'nextFollowup', label: 'Follow-up', cell: a => (!a.nextFollowup ? dash : a.nextFollowup < state.meta.today ? `<span class="pill red">${fmtDate(a.nextFollowup)}</span>` : fmtDate(a.nextFollowup)) },
     // Your open Salesforce tasks on the account. The server does not sort by it.
     { id: 'openTasks', key: null, label: 'Open tasks', right: true, book: true, cell: a => `<span class="num">${openTasks(a) || dash}</span>` },
+    // Hernan view's radar signals and the AI's line (hernan.js). Worked out in the browser, so no sorting.
+    { id: 'why', key: null, label: 'Why (radar)', radar: true, cell: a => HernanRadar.why(a.id) || dash },
     { id: 'risk', key: 'risk', label: 'Risk', cell: a => riskCell(a.risk) },
     { id: 'cadence', key: 'cadence', label: 'Cadence', cell: a => (a.cadence ? `<span class="pill blue">${esc(a.cadence)}</span>` : dash) },
     { id: 'notes', key: null, label: 'Notes', cell: a => (a.noteCount ? `<div class="note-preview" title="${esc(a.extra_notes[0].text)}">${esc(a.extra_notes[0].text)}</div>${a.noteCount > 1 ? `<div class="sub">${a.noteCount} notes</div>` : ''}` : dash) },
   ].filter(c => all || !c.id || (colOn(c.id) && !(c.off && c.off())));
 }
+
+// "See every account on radar" on Main view's Today: Book of business, active accounts, with
+// the Radar filter set and the Why column shown.
+window.showMainRadar = choice => {
+  Object.assign(state, { filters: { radar: choice }, q: '', bookStatus: 'active', sort: null, order: null });
+  $('#search').value = '';
+  if (!state.cols.includes('why')) {
+    state.cols = [...state.cols, 'why'];
+    try { localStorage.setItem('csm-main-cols', JSON.stringify(state.cols)); } catch (e) {}
+  }
+  location.hash = '#/main/book';
+};
 
 function tableQuery() {
   const p = new URLSearchParams();
@@ -513,12 +527,26 @@ async function loadTable() {
   if (!host) return;
   const seq = ++state.tableSeq;
   const p = tableQuery();
-  loadQuarterChart(p, seq);
-  let data;
+  let data, radarOrder = false;
   try {
-    // id 0 is no account: a radar choice that nothing matches gives an empty table
-    if (state.filters.radar && FILTERS.find(f => f.key === 'radar').only()) p.set('id', (await HernanRadar.ids(state.filters.radar)).join(',') || '0');
-    data = await api('/accounts?' + p);
+    if (state.filters.radar && FILTERS.find(f => f.key === 'radar').only()) {
+      const ids = await HernanRadar.ids(state.filters.radar); // in the order of Hernan view's radar list
+      if (seq !== state.tableSeq) return;
+      p.set('id', ids.join(',') || '0'); // id 0 is no account: a radar choice that nothing matches gives an empty table
+      loadQuarterChart(p, seq); // after the radar ids, so the bars follow that filter too
+      radarOrder = !state.sort; // until a column header is clicked
+      if (radarOrder) {
+        // The server cannot sort by radar priority, so the whole list is read and ordered here.
+        // shortcut: only the 1,000 largest by ARR are ordered, page through the server if a radar list ever grows past that
+        p.set('limit', 1000); p.set('offset', 0);
+        data = await api('/accounts?' + p);
+        const rank = new Map(ids.map((id, i) => [id, i]));
+        data.items.sort((x, y) => rank.get(x.id) - rank.get(y.id));
+        data.items = data.items.slice(state.offset, state.offset + PAGE);
+        data.offset = state.offset;
+      }
+    } else loadQuarterChart(p, seq);
+    if (!data) data = await api('/accounts?' + p);
   } catch (e) { return fail(e); }
   if (seq !== state.tableSeq || !host.isConnected) return; // a newer request superseded this one
   const cols = columns();
@@ -526,7 +554,11 @@ async function loadTable() {
     try { await Book.ensure(); } catch (e) { return fail(e); }
     if (seq !== state.tableSeq || !host.isConnected) return;
   }
-  const sortKey = p.get('sort'), dir = p.get('order');
+  if (cols.some(c => c.radar)) {
+    try { await HernanRadar.ready(); } catch (e) { return fail(e); }
+    if (seq !== state.tableSeq || !host.isConnected) return;
+  }
+  const sortKey = radarOrder ? null : p.get('sort'), dir = p.get('order');
   $('#table-count').textContent = `${data.total.toLocaleString()} account${data.total === 1 ? '' : 's'} · ${money(data.totalArr)} ARR`;
   if (!data.total) {
     host.innerHTML = '<div class="empty">No accounts match these filters.</div>';
@@ -1195,6 +1227,7 @@ $('#content').addEventListener('change', e => {
   const f = e.target.dataset.filter;
   if (!f) return;
   state.filters[f] = e.target.value;
+  if (f === 'radar') state.sort = state.order = null; // back to the radar order
   state.offset = 0;
   renderAccountsView();
 });

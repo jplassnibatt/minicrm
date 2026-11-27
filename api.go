@@ -246,7 +246,7 @@ func vGroup(keys []string) validator {
 }
 
 // vRecs checks the recommendations the AI wrote for an account: the plan in words, the day
-// they were written, and up to three items in each of "adopt", "verify" and "expand". An
+// they were written, one line on why the account needs attention now, and up to three items in each of "adopt", "verify" and "expand". An
 // item has a title and may have the evidence and a question to ask.
 func vRecs(v any, k string) (any, error) {
 	if v == nil {
@@ -265,8 +265,8 @@ func vRecs(v any, k string) (any, error) {
 	}
 	for name, val := range obj {
 		switch name {
-		case "plan":
-			if err := text(val, k+".plan", 200); err != nil {
+		case "plan", "why": // why: one line on why the account needs attention now, shown under the radar signals
+			if err := text(val, k+"."+name, 200); err != nil {
 				return nil, err
 			}
 		case "asOf":

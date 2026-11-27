@@ -292,6 +292,8 @@ a.ext { color: var(--accent-text); text-decoration: underline; text-underline-of
 .note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .buckets-wrap { margin-bottom: 18px; }
 .buckets-wrap .buckets { margin-bottom: 0; }
+/* Main view: the bucket boxes at 80% of their size, text included, so more fit in a row. */
+html[data-layout="main"] .buckets { zoom: 0.8; }
 .bucket.add { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 96px; border-style: dashed; color: var(--muted); font-weight: 600; background: transparent; }
 .bucket.add::before { display: none; }
 .bucket.add span { font-size: 20px; line-height: 1; }
@@ -831,6 +833,7 @@ html:is([data-layout="hernan"], [data-layout="main"]) {
   .hn-fc-sub { display: inline-flex; align-items: center; gap: 6px; color: var(--text2); font-size: 12px; font-weight: 500; }
   .hn-frow { overflow-wrap: anywhere; }
   .hn-frow > .k { display: block; margin-bottom: 1px; color: var(--text3); font-size: 11px; }
+  .hn-why { margin-top: 3px; color: var(--text2, inherit); font-size: 12px; white-space: normal; }
   .hn-rec { display: inline-block; margin: 0 4px 3px 0; padding: 2px 9px; border: 1px solid var(--border2); border-radius: 999px; font-size: 11.5px; }
   .hn-rec.adopt { background: rgba(74,222,128,.10); } .hn-rec.expand { background: rgba(96,165,250,.12); } .hn-rec.verify { background: rgba(251,191,36,.12); }
   .hn-dbox { margin-bottom: 2px; }
