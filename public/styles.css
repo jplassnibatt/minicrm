@@ -715,8 +715,10 @@ html[data-layout="hernan"] {
   .modal-head h2 { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
   .panel { overflow: hidden; }
 }
-/* What hernan.js draws. Main view shows this view's Today page, so these rules apply there
-   too, with the colours Main view gives their names (see Main view below). */
+/* The hn- classes: what hernan.js draws, and what Main view's Today page, radar box and
+   adoption block draw (today.js, radar.js, adoption.js). In Main view the colours are the
+   ones it gives their names (see Main view below). When Hernan view is removed, this block
+   stays for Main view: only "hernan" leaves the selector. */
 html:is([data-layout="hernan"], [data-layout="main"]) {
   /* ---- the pages (inside .hn), the account box (.hn-acct), Settings and the radar box (.hn-radar) ---- */
   :is(.hn, .hn-acct, .hn-settings, .hn-radar) :is(input:not([type="checkbox"]), select, textarea) { width: auto; padding: 9px 12px; border: 1px solid var(--border2); border-radius: 9px; background: var(--bg2); color: var(--text); font-size: 13.5px; }
@@ -1074,9 +1076,9 @@ html[data-layout="hernan"][data-theme="dark"] :is(dialog.modal, dialog#drawer)::
 @media (prefers-reduced-motion: reduce) { html[data-layout="hernan"] * { transition: none !important; } }
 
 /* ---------------------------------------------------------------- Main view
-   Felipe's pages with Hernan's Today page and Haroldo's My tasks page (main.js). The look is
-   Felipe's: the colour names those two pages are written with stand for MiniCRM's own colours
-   here, so they follow light and dark with the rest. The shell, the buttons and the panels
+   Felipe's pages with Today (today.js, the hn- classes) and My tasks (tasks.js, the ha-
+   classes). The look is Felipe's: the colour names those two pages are written with stand
+   for MiniCRM's own colours here, so they follow light and dark with the rest. The shell, the buttons and the panels
    keep the default rules. */
 html[data-layout="main"] {
   --bg2: var(--surface); --bg3: var(--surface-2); --border2: var(--border-strong); --text2: var(--muted); --text3: var(--faint);
@@ -1089,7 +1091,7 @@ html[data-layout="main"] {
 }
 html[data-layout="main"] .hn .panel { overflow: hidden; }
 html[data-layout="main"] .btn.ghost { background: transparent; color: var(--muted); }
-/* Today: a click anywhere on a row that names an account opens the account (main.js), as on the account tables. */
+/* Today: a click anywhere on a row that names an account opens the account (today.js), as on the account tables. */
 html[data-layout="main"] .hn :is(.hn-row, tbody tr):has([data-hn="acct"]) { cursor: pointer; }
 html[data-layout="main"] .hn .hn-row:has([data-hn="acct"]):hover { background: var(--surface-2); }
 /* The chart of ARR by fiscal quarter above Main view's account tables (app.js); its bars are Haroldo's. */

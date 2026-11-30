@@ -1,6 +1,6 @@
 'use strict';
-// Shared by the views that work on the whole book at once: Hernan's, Haroldo's and the ones
-// saved in the view builder. Felipe's pages ask the server for one table page at a time;
+// Shared by the views that work on the whole book at once: Main view's Today, Radar and My
+// tasks pages, Hernan's and Haroldo's views, and the ones saved in the view builder. Felipe's pages ask the server for one table page at a time;
 // these load every account, task and feed item once and filter in the browser.
 window.Book = (() => {
   const data = {

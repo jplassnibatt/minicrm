@@ -6,8 +6,7 @@
 // from MiniCRM's API instead of its server.py, and the left menu stays MiniCRM's.
 (() => {
   const B = window.Book, KEY = 'haroldo';
-  // Main view (main.js) shows this view's My tasks page among its own.
-  const here = () => state.layout === KEY || state.layout === 'main' && state.view === 'tasks';
+  const here = () => state.layout === KEY;
   const on = page => here() && state.view === page;
 
   // ---------------------------------------------------------------- shared bits
@@ -575,8 +574,7 @@ Rules: only use numbers you actually retrieved or that are in the context above;
     drawDupes();
     const all = filteredTasks(), tasks = sfTasks();
     const chipTask = TF.account ? tasks.find(t => acctKey(t) === TF.account) : null;
-    const tab = $('#ha-tab-tasks'); // Main view has no tabs
-    if (tab) tab.textContent = tasksTab(); // a task that was closed is no longer counted
+    $('#ha-tab-tasks').textContent = tasksTab(); // a task that was closed is no longer counted
     $('#ha-tchip').innerHTML = TF.account ? `<span class="ha-chipx">Account: ${esc(chipTask ? chipTask.accountName : 'account')} <button type="button" class="ha-btn" data-ha="chip-clear" aria-label="Show every account">✕</button></span>` : '';
     const over = all.filter(t => t.due && daysAgo(t.due) > 0).length, wk = all.filter(t => t.due && daysAgo(t.due) <= 0 && daysAgo(t.due) >= -7).length;
     $('#ha-tkpis').innerHTML = kpi('Tasks shown', all.length, `of ${tasks.length} open tasks assigned to me`) + kpi('Overdue', over, 'due date in the past')
@@ -596,7 +594,7 @@ Rules: only use numbers you actually retrieved or that are in the context above;
     prep();
     setChrome();
     const prios = [...new Set(sfTasks().map(t => t.priority).filter(Boolean))], synced = B.data.synced.tasks;
-    $('#content').innerHTML = `<div class="ha">${state.layout === KEY ? tabsHtml('tasks') : ''}${listsNote('task status')}
+    $('#content').innerHTML = `<div class="ha">${tabsHtml('tasks')}${listsNote('task status')}
       <section class="ha-kpis" id="ha-tkpis" aria-label="Task metrics"></section>
       <section class="ha-card ha-panel ha-dup" id="ha-dupes" aria-label="Accounts with multiple active tasks"></section>
       <section class="ha-card ha-filters">

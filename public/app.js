@@ -56,7 +56,7 @@ const fmtAgo = (iso, now = new Date()) => {
 // ------------------------------------------------------------------ views
 // A view is a set of pages over the same accounts. Felipe's pages are in this file; hernan.js,
 // haroldo.js and builder.js add theirs with registerLayout(), and main.js makes Main view out
-// of pages of the first three. A page is
+// of Felipe's pages and its own (today.js, tasks.js, radar.js). A page is
 // { key, title, heading, sub, icon, render, count, countClass, search, mine }: `mine` marks the
 // pages whose clicks this file handles, `search` the ones that use the search box in the top bar,
 // `countClass` answers a class for the number next to the page's name, and `heading` is the
@@ -127,10 +127,10 @@ const FILTERS = [
   { key: 'risk', label: 'Risk flag', col: 'risk', options: () => ['Yes', 'No', 'Unset'] },
   { key: 'cadence', label: 'Cadence', col: 'cadence', main: true, options: m => [...m.cadenceOptions, 'Unset'] },
   { key: 'hasNotes', label: 'Notes', col: 'notes', main: true, options: () => ['With notes', 'Without notes'], param: v => ['hasNotes', String(v === 'With notes')] },
-  // Main view's Radar page: one of Hernan view's radar criteria (hernan.js) instead of any of
-  // them. The server does not know them: loadTable asks Hernan's code for the matching
-  // accounts and sends their ids.
-  { key: 'radar', label: 'Criterion', options: () => HernanRadar.options(), only: () => state.view === 'radar' },
+  // Main view's Radar page: one of the radar criteria (radar.js) instead of any of them. The
+  // server does not know them: loadTable asks radar.js for the matching accounts and sends
+  // their ids.
+  { key: 'radar', label: 'Criterion', options: () => Radar.options(), only: () => state.view === 'radar' },
 ];
 const PAGE = 50;
 // The columns Main view starts with: the ones Felipe view always shows.
@@ -469,8 +469,8 @@ function columns(all) {
   return [
     { key: null, select: true, label: 'Select', cell: a => `<input type="checkbox" data-row-id="${a.id}" ${state.selected.has(a.id) ? 'checked' : ''}>` },
     { key: 'name', label: 'Account', cell: a => `<div class="acct" title="${esc(a.name)}">${esc(a.name)}</div><div class="sub">${a.status === 'Inactive' ? esc(a.inactiveReason || 'Inactive') : esc(a.accountOwner || 'No owner')}</div>` },
-    // Radar page only: Hernan view's radar signals and the AI's line (hernan.js). Worked out in the browser, so no sorting.
-    { key: null, label: 'Why', radar: true, only: () => state.view === 'radar', cell: a => HernanRadar.why(a.id) || dash },
+    // Radar page only: the radar signals and the AI's line (radar.js). Worked out in the browser, so no sorting.
+    { key: null, label: 'Why', radar: true, only: () => state.view === 'radar', cell: a => Radar.why(a.id) || dash },
     { id: 'accountOwner', key: 'accountOwner', label: 'Account owner', cell: a => (a.accountOwner ? esc(a.accountOwner) : dash) },
     { id: 'bucket', key: 'bucket', label: 'Bucket', cell: bucketPill, off: () => state.view === 'buckets' },
     { id: 'arr', key: 'arr', label: 'ARR', right: true, cell: a => `<span class="num">${money(a.arr)}</span>` },
@@ -528,7 +528,7 @@ async function loadTable() {
   let data, radarOrder = false;
   try {
     if (state.view === 'radar') {
-      const ids = await HernanRadar.ids(state.filters.radar || HernanRadar.any); // in the order of Hernan view's radar list
+      const ids = await Radar.ids(state.filters.radar || Radar.any); // in the order of the radar list
       if (seq !== state.tableSeq) return;
       renderNav(); // the number next to Radar is known now
       p.set('id', ids.join(',') || '0'); // id 0 is no account: a radar choice that nothing matches gives an empty table
@@ -554,7 +554,7 @@ async function loadTable() {
     if (seq !== state.tableSeq || !host.isConnected) return;
   }
   if (cols.some(c => c.radar)) {
-    try { await HernanRadar.ready(); } catch (e) { return fail(e); }
+    try { await Radar.ready(); } catch (e) { return fail(e); }
     if (seq !== state.tableSeq || !host.isConnected) return;
   }
   const sortKey = radarOrder ? null : p.get('sort'), dir = p.get('order');
@@ -723,7 +723,7 @@ async function renderApi() {
 
 curl -H "MiniCRM-X-Key: $MINICRM_APIKEY" "${o}/api/accounts?bucketId=${s0}&amp;sort=days&amp;limit=10"</pre></div>
     <div class="panel panel-pad"><h3>Flag an account, set its cadence and add a note</h3>
-      <p>Your own tracking: <code>risk</code>, <code>cadence</code>, <code>extra_notes</code> (adds a note; the earlier name <code>notes</code> is still read), <code>mtmComments</code> and the contact tracking of Hernan view. These are the only account fields a request without the header <code>X-MiniCRM-Source: ai</code> may change. Every other field is filled in by an update, and a change to it without that header is refused with a <code>400</code>.</p>
+      <p>Your own tracking: <code>risk</code>, <code>cadence</code>, <code>extra_notes</code> (adds a note; the earlier name <code>notes</code> is still read), <code>mtmComments</code> and the contact tracking of the Today page. These are the only account fields a request without the header <code>X-MiniCRM-Source: ai</code> may change. Every other field is filled in by an update, and a change to it without that header is refused with a <code>400</code>.</p>
       <pre>curl -X PATCH ${o}/api/accounts/1 \\
   -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
   -d '{"risk": "Yes", "cadence": "Weekly", "extra_notes": "Champion left; exec sync booked."}'</pre></div>
@@ -864,28 +864,6 @@ const notesListHtml = notes => (notes.length
       <div class="note-text">${esc(n.text)}</div></div>`).join('')
   : '<small class="muted">No notes yet. Each note you add is saved with its date and time.</small>');
 
-// Main view's Incidents box by calendar month. The box itself is drawn by Hernan view's code
-// (hernan.js), which still shows Salesforce's figures there. When the account has incAvg3m,
-// sent by the AI from Snowflake, the first box (the account as a whole) shows incMonth, the
-// month so far, and the average a month of the three calendar months before it. Without
-// incAvg3m the box stays as it is.
-function incidentsByMonth(html, a) {
-  const ad = a.adoption;
-  if (!ad || ad.incAvg3m == null) return html;
-  const num = n => Math.round(n).toLocaleString('en-US');
-  const box = /(<div class="k">Incidents<\/div><div class="v">)[^<]*(<\/div><div class="s">)[^<]*(<\/div>)/;
-  return html.replace(box, (_, a1, a2, a3) =>
-    `${a1}${ad.incMonth == null ? '-' : num(ad.incMonth)}${a2}${esc(`this month so far · avg ${num(ad.incAvg3m)}/mo, prev 3 months`)}${a3}`);
-}
-
-// Main view's "Adoption & recommendations" block: open when the drawer opens (Hernan view's
-// code, hernan.js, draws it closed unless the account has several subdomains), with the
-// Incidents box by calendar month.
-function mainAdoptionHtml(a) {
-  return incidentsByMonth(HernanAdoption.html(a), a)
-    .replace(/<details class="hn-ctx hn-adopt"( open)?/, '<details class="hn-ctx hn-adopt" open');
-}
-
 function drawerHtml(a) {
   state.account = a;
   const c = a.contract, s = a.source;
@@ -910,7 +888,7 @@ function drawerHtml(a) {
         <div class="field"><span>Current risk</span><div class="seg" id="risk-seg">${seg}</div></div>
         <label class="field"><span>Cadence</span><select id="f-cadence"><option value="">Not set</option>${state.meta.cadenceOptions.map(o => `<option ${a.cadence === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
         <div class="field"><span>Details</span><div class="note-text">${a.details ? mdLinks(a.details) : '<span class="muted">None yet. Your AI assistant writes them when it updates this account.</span>'}</div></div>
-        ${state.layout === 'main' ? mainAdoptionHtml(a) : ''}
+        ${state.layout === 'main' ? Adoption.html(a) : ''}
       </div>
       ${a.termType === 'Evergreen' || a.mtmComments ? `<div>
         <label class="field"><span>MTM comments</span>
@@ -1030,7 +1008,7 @@ $('#drawer').addEventListener('click', e => {
     }, 'MTM comments refreshed from Salesforce', true).then(a => { if (!a) { btn.disabled = false; btn.textContent = 'Refresh from Salesforce'; } });
   }
   if (e.target.closest('#acct-update')) return Book.openUpdateRequest(state.account);
-  if (e.target.closest('#adopt-copy')) return HernanAdoption.copy(state.account);
+  if (e.target.closest('#adopt-copy')) return Adoption.copy(state.account);
   const subTab = e.target.closest('[data-sub-tab]');
   if (subTab) {
     const box = subTab.closest('.hn-adopt');

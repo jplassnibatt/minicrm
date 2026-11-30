@@ -6,12 +6,10 @@
 // when the CSM asks the AI for an update, instead of from the tracker's scheduled sync.
 (() => {
   const B = window.Book, KEY = 'hernan';
-  // Main view (main.js) shows this view's Today page among its own. There an account opens in
-  // the panel every view shares, and the other pages of this view are a view away.
-  const here = () => state.layout === KEY || state.layout === 'main' && state.view === 'today';
+  const here = () => state.layout === KEY;
   const on = page => here() && state.view === page;
-  const myTasks = () => (state.layout === KEY ? '“My tasks” in the Haroldo view' : '“My tasks”');
-  const updateBtn = () => (state.layout === KEY ? '“Update data” in the sidebar' : '“Update data” at the top right');
+  const myTasks = () => '“My tasks” in the Haroldo view';
+  const updateBtn = () => '“Update data” in the sidebar';
   const { daysBetween, addDays, maxDate, sum, plural } = B;
 
   // ---------------------------------------------------------------- the tracker's constants
@@ -428,8 +426,6 @@
     ['intro', 'No contact yet', e => e.lc === null],
   ];
   function goChip(chip) {
-    // Main view has its own Radar page (main.js).
-    if (chip === 'radar' && state.layout === 'main') return window.showMainRadar();
     ui.acc = freshAcc({ chip });
     goPage('accounts');
   }
@@ -537,10 +533,9 @@
   }
   // A request for the AI to fill in one account's recommendations.
   const adoptionPrompt = e => `Update ${e.a.name} in MiniCRM and fill in its recommendations: the plan in words, and up to 3 items each for adoption (included in their plan), to verify with the customer, and expansion (not in their plan, for the AE). Each item needs a title, the evidence and a question to ask.`;
-  // `btn` is set by Main view, which shows the block for every account and handles the button itself.
-  function adoptionHtml(e, btn) {
+  function adoptionHtml(e) {
     const ad = adoptionOf(e.a), recs = recsOf(e.a), na = '-';
-    if (!btn && !anyAdoption && !recs) return '';
+    if (!anyAdoption && !recs) return '';
     const box = (k, v, sub) => `<div><div class="k">${k}</div><div class="v">${esc(v)}</div><div class="s">${esc(sub) || '&nbsp;'}</div></div>`;
     const gridOf = ad => {
       if (!ad) return '<div class="hn-ctx-note muted">No usage data for this account.</div>';
@@ -557,25 +552,6 @@
       box('Mobile · SSO', `${ad.mobile ?? na} · ${!has(ad.sso) ? na : ad.sso ? 'on' : 'off'}`, 'mobile apps · single sign-on'),
       ].join('')}</div>`;
     };
-    // Main view only: one card per open opportunity, and a tab per active subdomain when
-    // the account has several ("bySub" in its usage figures).
-    const subKey = s => str(s).toLowerCase().replace(/\.pagerduty\.com$/, '');
-    const amt = n => (!has(n) ? na : n < 0 ? '−' + fmtMoneyFull(-n) : fmtMoneyFull(n));
-    const line = (k, t) => (str(t) ? `<div class="k">${k}</div><div class="t">${esc(t)}</div>` : '');
-    const oppCard = withSub => o => {
-      const url = B.sfUrl('Opportunity', o.sfId);
-      return `<div class="hn-ctx-note hn-opp"><div>${url ? B.ext(esc(o.name || 'Opportunity') + ' ↗', url, 'Open in Salesforce') : `<b>${esc(o.name || 'Opportunity')}</b>`}${withSub && o.subdomain ? ` <span class="muted">· ${esc(o.subdomain)}</span>` : ''}</div>
-        <div class="s">${[o.type, o.stage, o.termEnd ? 'term end ' + fmtDate(o.termEnd) : '', o.termType, has(o.autorenew) ? `auto-renew ${o.autorenew ? 'yes' : 'no'}` : '', o.renewalStatus ? 'status ' + o.renewalStatus : ''].filter(Boolean).map(esc).join(' · ')}</div>
-        <div class="s">Renewal amount ${amt(o.renewalAmount)} · risk: most likely ${amt(o.riskMostLikely)}, best ${amt(o.riskBest)}, worst ${amt(o.riskWorst)}</div>
-        ${line('Next step', o.nextStep)}${line('Current status', o.currentStatus)}${line('CSG notes', o.csgNotes)}</div>`;
-    };
-    const oppsHtml = (list, withSub) => (list.length ? `<div class="hn-rec-h">Open opportunities (${list.length})</div>${list.map(oppCard(withSub)).join('')}` : '');
-    const opps = btn ? e.opps || [] : [];
-    const subs = btn && e.a.ad && Array.isArray(e.a.ad.bySub) && e.a.ad.bySub.length > 1 ? e.a.ad.bySub : [];
-    const tabs = subs.length ? `<div class="hn-ctx-note"><div class="seg hn-subtabs" role="group" aria-label="Subdomain">${['All', ...subs.map(s => s.sub || 'No name')].map((n, i) => `<button type="button" data-sub-tab="${i}" class="${i ? '' : 'active'}" aria-pressed="${!i}">${esc(n)}</button>`).join('')}</div></div>` : '';
-    const subPanels = subs.map((s, i) => `<div data-sub-panel="${i + 1}" hidden>
-      <div class="hn-ctx-note">ARR <b>${amt(s.arr)}</b> · Plan <b>${esc(s.plan || na)}</b> · EWS ${ewsCell({ ews: s.ews ?? null, subdomain: s.sub })}</div>
-      ${gridOf(adoptionOf({ ad: s }))}${oppsHtml(opps.filter(o => subKey(o.subdomain) && subKey(o.subdomain) === subKey(s.sub)), false) || '<div class="hn-ctx-note muted">No open opportunity names this subdomain.</div>'}</div>`).join('');
     const group = ([type, title]) => {
       const l = recs ? recs[type] : [];
       return l.length ? `<div class="hn-rec-h">${title}</div><ul>${l.map(r => `<li><b>${esc(r.title)}</b>${r.evidence ? ` <span class="muted">· ${esc(r.evidence)}</span>` : ''}${r.ask ? `<div class="ask">Ask: ${esc(r.ask)}</div>` : ''}</li>`).join('')}</ul>` : '';
@@ -584,18 +560,12 @@
     const lists = REC_GROUPS.map(group).join('');
     const state = !recs ? 'Recommendations are not filled in yet. Ask the AI to update this account.'
       : `${lists ? '' : 'The AI found nothing to recommend. '}Filled in by the AI${recs.asOf ? ' on ' + fmtDate(recs.asOf) : ''}.`;
-    return `<details class="hn-ctx hn-adopt"${subs.length ? ' open' : ''}><summary>Adoption &amp; recommendations${subs.length ? ` <span class="muted">· ${subs.length} subdomains</span>` : ''}${opps.length ? ` <span class="muted">· ${opps.length} open ${opps.length === 1 ? 'opportunity' : 'opportunities'}</span>` : ''}</summary>
-      ${tabs}<div data-sub-panel="0"><div class="hn-ctx-note">${planLine}</div>${gridOf(ad)}${oppsHtml(opps, true)}</div>${subPanels}
+    return `<details class="hn-ctx hn-adopt"><summary>Adoption &amp; recommendations</summary>
+      <div class="hn-ctx-note">${planLine}</div>${gridOf(ad)}
       ${lists}
       <div class="hn-ctx-note muted">${state}</div>
-      <div class="hn-ctx-note"><button type="button" class="hn-qa" ${btn || `data-hn="copyprompt" data-v="${e.a.id}"`}>Copy a request for the AI to fill this in</button></div></details>`;
+      <div class="hn-ctx-note"><button type="button" class="hn-qa" data-hn="copyprompt" data-v="${e.a.id}">Copy a request for the AI to fill this in</button></div></details>`;
   }
-  // For the account panel of Main view (app.js): the same block for an account as the API sends it.
-  window.HernanAdoption = {
-    html: row => adoptionHtml({ a: { id: row.id, name: row.name, ad: row.adoption || null, recs: row.recommendations || null }, opps: row.opportunities || [] }, 'id="adopt-copy"'),
-    copy: row => B.copy(adoptionPrompt({ a: row }), 'Copied. Paste it into your AI assistant.'),
-  };
-
   // ---------------------------------------------------------------- meetings and post-call notes
   const TAIL = /\s+(and|or|to|the|a|an|of|with|for|in|on|by|so|that|as|at)$/i;
   const shorten = (t, n) => {
@@ -764,7 +734,7 @@
         ${pill(waiting.length, 'waiting for your reply', 'amber')}
         ${slack.checked ? pill(slack.items.length, 'waiting on Slack', 'amber') : ''}
       </div>
-      ${activity.synced ? '' : '<div class="hn-alert amber">Tasks, mail and meetings have not been loaded yet. Press ${updateBtn()}: your Salesforce tasks, meetings and calls are read right there, and the mail and Slack messages waiting for you come through your AI assistant.</div>'}
+      ${activity.synced ? '' : `<div class="hn-alert amber">Tasks, mail and meetings have not been loaded yet. Press ${updateBtn()}: your Salesforce tasks, meetings and calls are read right there, and the mail and Slack messages waiting for you come through your AI assistant.</div>`}
       ${startSec}${mt}${pc}
       ${sec('Waiting for your reply', activity.waitingChecked ? 'Customer wrote last · checked against your mailbox · last 21 days' : 'Customer wrote last · last 21 days', waiting.map(wRow).join(''))}
       ${sec('Slack: waiting for your reply', 'Mentions, DMs and threads waiting for you', slack.items.map(slRow).join(''))}
@@ -1810,7 +1780,7 @@
     if (!el || el.disabled) return;
     const v = el.dataset.v;
     switch (el.dataset.hn) {
-      case 'acct': closePop(); return state.layout === KEY ? openAccount(Number(v)) : openDrawer(v);
+      case 'acct': closePop(); return openAccount(Number(v));
       case 'quick': return quickClick(el);
       case 'pop-close': return closePop();
       case 'chip-go': return goChip(v);
@@ -1894,29 +1864,6 @@
   const sub = () => (E.length || hidden ? `${plural(E.length, 'account')} · ${fmtDate(todayISO())}${hidden ? ` · ${plural(hidden, 'active account')} with no ARR not shown` : ''}` : '');
   // The number next to a page's name is amber when it asks for something: what is due
   // today, the tasks waiting, and the accounts while a filter is set.
-  // For the Radar page of Main view (app.js): the criteria, and the ids of the accounts that
-  // match one of them, or any of them for RADAR_ANY.
-  const RADAR_ANY = 'On radar';
-  window.HernanRadar = {
-    options: () => RADAR_ROWS.map(r => r.label),
-    count: () => E.filter(e => e.signals.length).length, // 0 until the book has been read
-    any: RADAR_ANY,
-    // For the left menu of Main view (main.js): the radar criteria box, and the ARR threshold.
-    async criteria() { await B.ensure(); prep(); openRadar(); },
-    async arr() { await B.ensure(); prep(); return { value: ARR_BIG, def: ARR_DEFAULT, ews: EWS_LOW }; },
-    async setArr(text) { const ok = parseArr(text) !== null; await setArrThreshold(text); return ok; },
-    // The Why cell of one account, for Main view's tables (after ids() or ready()).
-    async ready() { await B.ensure(); prep(); },
-    why(id) { const e = E.find(x => x.a.id === id); return e ? whyCell(e) : ''; },
-    async ids(choice) {
-      await B.ensure();
-      prep();
-      const row = RADAR_ROWS.find(r => r.label === choice), sig = row && Number(row.k.slice(1));
-      // The order of this view's On radar list: priority, then most signals, then largest ARR.
-      return E.filter(e => (row ? e.signals.some(s => s.id === sig) : e.signals.length))
-        .sort((x, y) => (x.pri - y.pri) || (y.signals.length - x.signals.length) || (y.a.arr - x.a.arr)).map(e => e.a.id);
-    },
-  };
   const amber = () => 'amber';
   const page = (key, title, icon, render, count, countClass) => ({ key, title, sub, icon, render, count, countClass });
   registerLayout(KEY, {
