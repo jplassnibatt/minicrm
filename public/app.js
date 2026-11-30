@@ -878,6 +878,14 @@ function incidentsByMonth(html, a) {
     `${a1}${ad.incMonth == null ? '-' : num(ad.incMonth)}${a2}${esc(`this month so far · avg ${num(ad.incAvg3m)}/mo, prev 3 months`)}${a3}`);
 }
 
+// Main view's "Adoption & recommendations" block: open when the drawer opens (Hernan view's
+// code, hernan.js, draws it closed unless the account has several subdomains), with the
+// Incidents box by calendar month.
+function mainAdoptionHtml(a) {
+  return incidentsByMonth(HernanAdoption.html(a), a)
+    .replace(/<details class="hn-ctx hn-adopt"( open)?/, '<details class="hn-ctx hn-adopt" open');
+}
+
 function drawerHtml(a) {
   state.account = a;
   const c = a.contract, s = a.source;
@@ -902,7 +910,7 @@ function drawerHtml(a) {
         <div class="field"><span>Current risk</span><div class="seg" id="risk-seg">${seg}</div></div>
         <label class="field"><span>Cadence</span><select id="f-cadence"><option value="">Not set</option>${state.meta.cadenceOptions.map(o => `<option ${a.cadence === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
         <div class="field"><span>Details</span><div class="note-text">${a.details ? mdLinks(a.details) : '<span class="muted">None yet. Your AI assistant writes them when it updates this account.</span>'}</div></div>
-        ${state.layout === 'main' ? incidentsByMonth(HernanAdoption.html(a), a) : ''}
+        ${state.layout === 'main' ? mainAdoptionHtml(a) : ''}
       </div>
       ${a.termType === 'Evergreen' || a.mtmComments ? `<div>
         <label class="field"><span>MTM comments</span>
