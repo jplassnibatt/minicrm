@@ -1901,6 +1901,10 @@
     options: () => RADAR_ROWS.map(r => r.label),
     count: () => E.filter(e => e.signals.length).length, // 0 until the book has been read
     any: RADAR_ANY,
+    // For the left menu of Main view (main.js): the radar criteria box, and the ARR threshold.
+    async criteria() { await B.ensure(); prep(); openRadar(); },
+    async arr() { await B.ensure(); prep(); return { value: ARR_BIG, def: ARR_DEFAULT, ews: EWS_LOW }; },
+    async setArr(text) { const ok = parseArr(text) !== null; await setArrThreshold(text); return ok; },
     // The Why cell of one account, for Main view's tables (after ids() or ready()).
     async ready() { await B.ensure(); prep(); },
     why(id) { const e = E.find(x => x.a.id === id); return e ? whyCell(e) : ''; },

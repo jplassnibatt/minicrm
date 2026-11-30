@@ -407,7 +407,7 @@ var (
 var (
 	adoptionKeys = []string{"plan", "plans", "sub", "subs", "users", "users30", "contracted", "billable", "deployedPct",
 		"recv", "notRecv", "services", "unused", "schedules", "usedSched", "eps", "integ", "integN", "mobile", "sso",
-		"atta", "attr", "incMonth", "inc3m", "evEnt", "evUsed", "evPct", "readOnly", "support"}
+		"atta", "attr", "incMonth", "inc3m", "incAvg3m", "evEnt", "evUsed", "evPct", "readOnly", "support"}
 	engagementKeys = []string{"emailOutLast", "emailOutFirst", "emailOutCount", "emailInLast", "emailInFirst", "emailInCount",
 		"callLast", "callFirst", "callCount", "callGong", "callSf"}
 )

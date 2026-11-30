@@ -354,7 +354,8 @@ function renderNav() {
     const on = p.key === state.view, n = p.count ? p.count() : 0, cls = p.countClass ? p.countClass() : '';
     return `<a href="#/${esc(state.layout)}/${p.key}" class="${on ? 'active' : ''}"${on ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24">${p.icon}</svg>${esc(p.title)}<span class="nav-count${cls ? ' ' + esc(cls) : ''}">${n || ''}</span></a>`;
   };
-  $('#nav').innerHTML = LAYOUTS[state.layout].pages.map(link).join('') + '<div class="nav-sep" role="separator"></div>' + SHARED_PAGES.map(link).join('');
+  $('#nav').innerHTML = LAYOUTS[state.layout].pages.map(link).join('') + '<div class="nav-sep" role="separator"></div>' + SHARED_PAGES.map(link).join('')
+    + (LAYOUTS[state.layout].navExtra ? LAYOUTS[state.layout].navExtra() : ''); // buttons a view adds under its pages
   const opt = k => `<option value="${esc(k)}"${k === state.layout ? ' selected' : ''}>${esc(LAYOUTS[k].label)}</option>`;
   const saved = layoutKeys.filter(k => LAYOUTS[k].saved);
   $('#layout-select').innerHTML = layoutKeys.filter(k => !LAYOUTS[k].saved).map(opt).join('')
@@ -863,6 +864,20 @@ const notesListHtml = notes => (notes.length
       <div class="note-text">${esc(n.text)}</div></div>`).join('')
   : '<small class="muted">No notes yet. Each note you add is saved with its date and time.</small>');
 
+// Main view's Incidents box by calendar month. The box itself is drawn by Hernan view's code
+// (hernan.js), which still shows Salesforce's figures there. When the account has incAvg3m,
+// sent by the AI from Snowflake, the first box (the account as a whole) shows incMonth, the
+// month so far, and the average a month of the three calendar months before it. Without
+// incAvg3m the box stays as it is.
+function incidentsByMonth(html, a) {
+  const ad = a.adoption;
+  if (!ad || ad.incAvg3m == null) return html;
+  const num = n => Math.round(n).toLocaleString('en-US');
+  const box = /(<div class="k">Incidents<\/div><div class="v">)[^<]*(<\/div><div class="s">)[^<]*(<\/div>)/;
+  return html.replace(box, (_, a1, a2, a3) =>
+    `${a1}${ad.incMonth == null ? '-' : num(ad.incMonth)}${a2}${esc(`this month so far · avg ${num(ad.incAvg3m)}/mo, prev 3 months`)}${a3}`);
+}
+
 function drawerHtml(a) {
   state.account = a;
   const c = a.contract, s = a.source;
@@ -887,7 +902,7 @@ function drawerHtml(a) {
         <div class="field"><span>Current risk</span><div class="seg" id="risk-seg">${seg}</div></div>
         <label class="field"><span>Cadence</span><select id="f-cadence"><option value="">Not set</option>${state.meta.cadenceOptions.map(o => `<option ${a.cadence === o ? 'selected' : ''}>${o}</option>`).join('')}</select></label>
         <div class="field"><span>Details</span><div class="note-text">${a.details ? mdLinks(a.details) : '<span class="muted">None yet. Your AI assistant writes them when it updates this account.</span>'}</div></div>
-        ${state.layout === 'main' ? HernanAdoption.html(a) : ''}
+        ${state.layout === 'main' ? incidentsByMonth(HernanAdoption.html(a), a) : ''}
       </div>
       ${a.termType === 'Evergreen' || a.mtmComments ? `<div>
         <label class="field"><span>MTM comments</span>

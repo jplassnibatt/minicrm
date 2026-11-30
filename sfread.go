@@ -440,6 +440,27 @@ func jsonRound(v any) any {
 
 // ---------------------------------------------------------------- what an account gets
 
+// keepSnowflakeIncidents leaves the incident counts the AI sent from Snowflake as they are.
+// Salesforce counts incidents over the last 30 and 90 days and its "this month" count starts
+// again at 0 when the month changes, so it is wrong for the calendar month and the three
+// before it. An account whose stored usage figures carry incAvg3m (the average of the three
+// months before this one, which only Snowflake gives) keeps that and its incMonth; every
+// other figure is still the one Salesforce says. stored is the account's usage figures as
+// JSON, "" when it has none.
+func keepSnowflakeIncidents(stored string, ad map[string]any) {
+	if stored == "" {
+		return
+	}
+	var old map[string]any
+	if json.Unmarshal([]byte(stored), &old) != nil || old["incAvg3m"] == nil {
+		return
+	}
+	ad["incAvg3m"] = old["incAvg3m"]
+	if old["incMonth"] != nil {
+		ad["incMonth"] = old["incMonth"]
+	}
+}
+
 // adoptionOf builds the plan and usage figures of an account from its active subdomains,
 // the one with the highest ARR first. "Primary" values come from that first one, the counts
 // are added over all of them. A figure no subdomain has is left out.
@@ -1068,7 +1089,9 @@ func (j *sfJob) readUsage() {
 	for _, t := range j.found() {
 		rows := groups[t.key]
 		if len(rows) > 0 {
-			t.body["adoption"] = adoptionOf(rows)
+			ad := adoptionOf(rows)
+			keepSnowflakeIncidents(t.row.Adoption, ad)
+			t.body["adoption"] = ad
 			used++
 		} else {
 			t.body["adoption"] = nil // no active subdomain
