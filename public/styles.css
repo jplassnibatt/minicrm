@@ -413,69 +413,12 @@ td.neg { color: var(--red); }
 .drawer-foot { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--border); }
 .drawer-foot > .muted { margin-right: auto; font-size: 13px; }
 
-/* ---------------------------------------------------------------- Haroldo view
-   The page area of this view keeps the look of the dashboard it was rebuilt from: that page's
-   palette, font, sizes and components, written here with an ha- prefix. The left menu and the
-   boxes every view shares (an account's record, Update data, About you) stay MiniCRM's.
-   Every rule applies only while the view is selected (data-layout on <html>, set by app.js),
-   or to markup only haroldo.js draws (the ha- classes). */
-html[data-layout="haroldo"] {
-  --ha-bg:#f4f6f8; --ha-card:#fff; --ha-ink:#1b2430; --ha-muted:#5d6b7c; --ha-line:#e1e6ec; --ha-accent:#0b7a3e; --ha-accent-ink:#fff;
-  --ha-hover:#eef6f1; --ha-bar:#7fb89a; --ha-bar-now:#0b7a3e; --ha-danger:#b3261e; --ha-focus:#1a62d6;
-  --ha-red:#d92d20; --ha-yellow:#e0a100; --ha-green:#1f9d55; --ha-purple:#7a45d0; --ha-grey:#64748b;
-}
-@media (prefers-color-scheme: dark) {
-  html[data-layout="haroldo"]:not([data-theme="light"]) {
-    --ha-bg:#0f1419; --ha-card:#18202a; --ha-ink:#e7ecf2; --ha-muted:#9aa8b8; --ha-line:#2a3542; --ha-accent:#3fbf7a; --ha-accent-ink:#06210f;
-    --ha-hover:#1d2a24; --ha-bar:#2f6b4c; --ha-bar-now:#3fbf7a; --ha-danger:#ff8a80; --ha-focus:#7aa7ff;
-    --ha-red:#ff6b5e; --ha-yellow:#f2c230; --ha-green:#4cc585; --ha-purple:#b693f5; --ha-grey:#94a3b8;
-  }
-}
-html[data-layout="haroldo"][data-theme="dark"] {
-  --ha-bg:#0f1419; --ha-card:#18202a; --ha-ink:#e7ecf2; --ha-muted:#9aa8b8; --ha-line:#2a3542; --ha-accent:#3fbf7a; --ha-accent-ink:#06210f;
-  --ha-hover:#1d2a24; --ha-bar:#2f6b4c; --ha-bar-now:#3fbf7a; --ha-danger:#ff8a80; --ha-focus:#7aa7ff;
-  --ha-red:#ff6b5e; --ha-yellow:#f2c230; --ha-green:#4cc585; --ha-purple:#b693f5; --ha-grey:#94a3b8;
-}
-/* Where that look applies: the page area, the toast, and the two boxes of this view (its edit
-   panel and its health check). MiniCRM's own colour names take that page's colours there, so
-   the pieces every view shares (notices, the Activity and API pages) follow it too. */
-html[data-layout="haroldo"] .main,
-html[data-layout="haroldo"] .toast,
-html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead),
-html[data-layout="haroldo"] dialog.modal:has(> .ha-hc) {
-  --bg: var(--ha-bg); --surface: var(--ha-card); --surface-2: var(--ha-bg); --border: var(--ha-line); --border-strong: var(--ha-line);
-  --text: var(--ha-ink); --muted: var(--ha-muted); --faint: var(--ha-muted);
-  --accent: var(--ha-accent); --accent-soft: var(--ha-hover); --accent-text: var(--ha-accent); --red: var(--ha-danger);
-  --shadow: 0 0 0 transparent; --shadow-lg: 0 0 0 transparent;
-  color: var(--ha-ink);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  -webkit-font-smoothing: auto;
-}
-html[data-layout="haroldo"] :is(.main, dialog#drawer:has(> .ha-dhead), dialog.modal:has(> .ha-hc)) :focus-visible { outline: 2px solid var(--ha-focus); outline-offset: 2px; }
-/* The page area: as wide as that page (1468px at most), its heading, the line under it, and
-   its buttons at the top right. */
-html[data-layout="haroldo"] .main { padding: 16px max(16px, (100% - 1468px) / 2); background: var(--ha-bg); }
-html[data-layout="haroldo"] .topbar { align-items: center; gap: 12px; margin-bottom: 14px; }
-html[data-layout="haroldo"] .topbar h1 { font-size: 20px; letter-spacing: normal; }
-html[data-layout="haroldo"] .view-sub { margin: 0; max-width: none; font-size: 12px; }
-html[data-layout="haroldo"] .topbar-actions { gap: 8px; }
-/* The heading and its line on the left, the buttons on the right, as on that page; MiniCRM's
-   "Last update" line gets a row of its own below them, so it never pushes the buttons down.
-   In a narrow window the buttons go under the heading instead, as they do on that page. */
-@media (min-width: 1200px) {
-  html[data-layout="haroldo"] .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
-  html[data-layout="haroldo"] .topbar > div:first-child { display: contents; }
-  html[data-layout="haroldo"] .topbar h1, html[data-layout="haroldo"] .view-sub { grid-column: 1; }
-  html[data-layout="haroldo"] .topbar-actions { grid-column: 2; grid-row: 1 / span 2; }
-  html[data-layout="haroldo"] .last-upd { grid-column: 1 / -1; justify-self: start; }
-}
-html[data-layout="haroldo"] .last-upd { gap: 2px 12px; margin-top: 6px; padding: 3px 8px; font-size: 12px; }
-html[data-layout="haroldo"] .last-upd .lu-k { font-size: 11px; }
-html[data-layout="haroldo"] .main .btn:not(.secondary) { color: var(--ha-accent-ink); }
-html[data-layout="haroldo"] .toast { bottom: 16px; max-width: 90vw; padding: 9px 14px; border-radius: 8px; background: var(--ha-ink); color: var(--ha-bg); font-weight: 400; }
-html[data-layout="haroldo"] .toast.error { background: var(--ha-danger); color: #fff; }
-
-/* That page's components. */
+/* ---------------------------------------------------------------- ha- components
+   The ha- classes: buttons, cards, tables, the board and the side-panel parts. My tasks
+   (tasks.js) and the chart of ARR by fiscal quarter (app.js) draw them in Main view, and
+   haroldo.js draws them in Haroldo view. The --ha-* colours they use are set by each view's
+   own block (Haroldo view and Main view below). These rules stay when Haroldo view is removed. */
+/* Components. */
 .ha a, .ha-dhead a, .ha-dbody a, .ha-hc a { color: var(--ha-focus); text-decoration: none; }
 .ha a:hover, .ha-dhead a:hover, .ha-dbody a:hover, .ha-hc a:hover { text-decoration: underline; }
 .ha-sub { color: var(--ha-muted); font-size: 12px; }
@@ -579,13 +522,6 @@ html[data-layout="haroldo"] .toast.error { background: var(--ha-danger); color: 
 .ha-tcard .acts { display: flex; align-items: center; gap: 6px; }
 .ha-tcard select { flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--ha-line); border-radius: 8px; background: var(--ha-card); font-size: 12px; }
 .ha-tcard .ha-btn { padding: 4px 9px; font-size: 12px; }
-/* This view's edit panel: narrower than an account's record, and without its shadow. */
-html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead) { width: min(520px, 100%); max-width: none; max-height: none; border: 0; border-left: 1px solid var(--ha-line); background: var(--ha-card); }
-html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead)::backdrop { background: rgba(0,0,0,.4); }
-@media (prefers-reduced-motion: no-preference) {
-  html[data-layout="haroldo"] dialog#drawer[open]:has(> .ha-dhead) { animation: ha-slide .2s; }
-}
-@keyframes ha-slide { from { transform: translateX(105%); } }
 .ha-dhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--ha-line); }
 .ha-dhead h2 { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
 .ha-dbody { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; overflow: auto; }
@@ -604,6 +540,76 @@ html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead)::backdrop { backgroun
 .ha-info dd { margin: 0; }
 .ha-dbody .lists-note { margin-top: 6px; }
 #ha-conflict:empty { display: none; }
+
+/* ---------------------------------------------------------------- Haroldo view
+   The page area of this view keeps the look of the dashboard it was rebuilt from: that page's
+   palette, font and sizes; its components (ha- prefix) are in the section above. The left menu and the
+   boxes every view shares (an account's record, Update data, About you) stay MiniCRM's.
+   Every rule applies only while the view is selected (data-layout on <html>, set by app.js),
+   or to markup only haroldo.js draws (the ha- classes). */
+html[data-layout="haroldo"] {
+  --ha-bg:#f4f6f8; --ha-card:#fff; --ha-ink:#1b2430; --ha-muted:#5d6b7c; --ha-line:#e1e6ec; --ha-accent:#0b7a3e; --ha-accent-ink:#fff;
+  --ha-hover:#eef6f1; --ha-bar:#7fb89a; --ha-bar-now:#0b7a3e; --ha-danger:#b3261e; --ha-focus:#1a62d6;
+  --ha-red:#d92d20; --ha-yellow:#e0a100; --ha-green:#1f9d55; --ha-purple:#7a45d0; --ha-grey:#64748b;
+}
+@media (prefers-color-scheme: dark) {
+  html[data-layout="haroldo"]:not([data-theme="light"]) {
+    --ha-bg:#0f1419; --ha-card:#18202a; --ha-ink:#e7ecf2; --ha-muted:#9aa8b8; --ha-line:#2a3542; --ha-accent:#3fbf7a; --ha-accent-ink:#06210f;
+    --ha-hover:#1d2a24; --ha-bar:#2f6b4c; --ha-bar-now:#3fbf7a; --ha-danger:#ff8a80; --ha-focus:#7aa7ff;
+    --ha-red:#ff6b5e; --ha-yellow:#f2c230; --ha-green:#4cc585; --ha-purple:#b693f5; --ha-grey:#94a3b8;
+  }
+}
+html[data-layout="haroldo"][data-theme="dark"] {
+  --ha-bg:#0f1419; --ha-card:#18202a; --ha-ink:#e7ecf2; --ha-muted:#9aa8b8; --ha-line:#2a3542; --ha-accent:#3fbf7a; --ha-accent-ink:#06210f;
+  --ha-hover:#1d2a24; --ha-bar:#2f6b4c; --ha-bar-now:#3fbf7a; --ha-danger:#ff8a80; --ha-focus:#7aa7ff;
+  --ha-red:#ff6b5e; --ha-yellow:#f2c230; --ha-green:#4cc585; --ha-purple:#b693f5; --ha-grey:#94a3b8;
+}
+/* Where that look applies: the page area, the toast, and the two boxes of this view (its edit
+   panel and its health check). MiniCRM's own colour names take that page's colours there, so
+   the pieces every view shares (notices, the Activity and API pages) follow it too. */
+html[data-layout="haroldo"] .main,
+html[data-layout="haroldo"] .toast,
+html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead),
+html[data-layout="haroldo"] dialog.modal:has(> .ha-hc) {
+  --bg: var(--ha-bg); --surface: var(--ha-card); --surface-2: var(--ha-bg); --border: var(--ha-line); --border-strong: var(--ha-line);
+  --text: var(--ha-ink); --muted: var(--ha-muted); --faint: var(--ha-muted);
+  --accent: var(--ha-accent); --accent-soft: var(--ha-hover); --accent-text: var(--ha-accent); --red: var(--ha-danger);
+  --shadow: 0 0 0 transparent; --shadow-lg: 0 0 0 transparent;
+  color: var(--ha-ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: auto;
+}
+html[data-layout="haroldo"] :is(.main, dialog#drawer:has(> .ha-dhead), dialog.modal:has(> .ha-hc)) :focus-visible { outline: 2px solid var(--ha-focus); outline-offset: 2px; }
+/* The page area: as wide as that page (1468px at most), its heading, the line under it, and
+   its buttons at the top right. */
+html[data-layout="haroldo"] .main { padding: 16px max(16px, (100% - 1468px) / 2); background: var(--ha-bg); }
+html[data-layout="haroldo"] .topbar { align-items: center; gap: 12px; margin-bottom: 14px; }
+html[data-layout="haroldo"] .topbar h1 { font-size: 20px; letter-spacing: normal; }
+html[data-layout="haroldo"] .view-sub { margin: 0; max-width: none; font-size: 12px; }
+html[data-layout="haroldo"] .topbar-actions { gap: 8px; }
+/* The heading and its line on the left, the buttons on the right, as on that page; MiniCRM's
+   "Last update" line gets a row of its own below them, so it never pushes the buttons down.
+   In a narrow window the buttons go under the heading instead, as they do on that page. */
+@media (min-width: 1200px) {
+  html[data-layout="haroldo"] .topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  html[data-layout="haroldo"] .topbar > div:first-child { display: contents; }
+  html[data-layout="haroldo"] .topbar h1, html[data-layout="haroldo"] .view-sub { grid-column: 1; }
+  html[data-layout="haroldo"] .topbar-actions { grid-column: 2; grid-row: 1 / span 2; }
+  html[data-layout="haroldo"] .last-upd { grid-column: 1 / -1; justify-self: start; }
+}
+html[data-layout="haroldo"] .last-upd { gap: 2px 12px; margin-top: 6px; padding: 3px 8px; font-size: 12px; }
+html[data-layout="haroldo"] .last-upd .lu-k { font-size: 11px; }
+html[data-layout="haroldo"] .main .btn:not(.secondary) { color: var(--ha-accent-ink); }
+html[data-layout="haroldo"] .toast { bottom: 16px; max-width: 90vw; padding: 9px 14px; border-radius: 8px; background: var(--ha-ink); color: var(--ha-bg); font-weight: 400; }
+html[data-layout="haroldo"] .toast.error { background: var(--ha-danger); color: #fff; }
+
+/* This view's edit panel: narrower than an account's record, and without its shadow. */
+html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead) { width: min(520px, 100%); max-width: none; max-height: none; border: 0; border-left: 1px solid var(--ha-line); background: var(--ha-card); }
+html[data-layout="haroldo"] dialog#drawer:has(> .ha-dhead)::backdrop { background: rgba(0,0,0,.4); }
+@media (prefers-reduced-motion: no-preference) {
+  html[data-layout="haroldo"] dialog#drawer[open]:has(> .ha-dhead) { animation: ha-slide .2s; }
+}
+@keyframes ha-slide { from { transform: translateX(105%); } }
 /* This view's health check box. */
 html[data-layout="haroldo"] dialog.modal[open]:has(> .ha-hc) { display: block; width: min(760px, 94vw); padding: 16px; border: 1px solid var(--ha-line); border-radius: 12px; background: var(--ha-card); }
 html[data-layout="haroldo"] dialog.modal:has(> .ha-hc)::backdrop { background: rgba(0,0,0,.45); }
@@ -715,10 +721,45 @@ html[data-layout="hernan"] {
   .modal-head h2 { font-size: 18px; font-weight: 650; letter-spacing: -.02em; }
   .panel { overflow: hidden; }
 }
-/* The hn- classes: what hernan.js draws, and what Main view's Today page, radar box and
-   adoption block draw (today.js, radar.js, adoption.js). In Main view the colours are the
-   ones it gives their names (see Main view below). When Hernan view is removed, this block
-   stays for Main view: only "hernan" leaves the selector. */
+html[data-layout="hernan"][data-theme="dark"] .sidebar { background: linear-gradient(180deg, color-mix(in srgb, var(--side-bg) 70%, #000), color-mix(in srgb, var(--side-bg) 45%, #000)); }
+html[data-layout="hernan"][data-theme="dark"] :is(dialog.modal, dialog#drawer)::backdrop { background: rgba(3,7,5,.7); }
+@media (prefers-color-scheme: dark) {
+  html[data-layout="hernan"]:not([data-theme="light"]) .sidebar { background: linear-gradient(180deg, color-mix(in srgb, var(--side-bg) 70%, #000), color-mix(in srgb, var(--side-bg) 45%, #000)); }
+  html[data-layout="hernan"]:not([data-theme="light"]) :is(dialog.modal, dialog#drawer)::backdrop { background: rgba(3,7,5,.7); }
+}
+@media (max-width: 1180px) {
+  html[data-layout="hernan"] .hn .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html[data-layout="hernan"] .hn-buckets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  html[data-layout="hernan"] {
+    & body { overflow: auto; }
+    .app { grid-template-columns: 1fr; height: auto; }
+    .sidebar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; height: auto; overflow: visible; }
+    .hn-brand { flex-direction: row; align-items: center; justify-content: space-between; padding: 12px 14px; }
+    .view-pick { padding: 10px 14px 0; }
+    .nav { flex: 0 0 auto; order: 0; padding: 6px 8px; }
+    .nav-sep { margin: 4px 6px; }
+    .sidebar-foot, .foot-own { flex-direction: row; flex-wrap: wrap; align-items: center; }
+    .sidebar-foot { margin: 0; padding: 8px 10px; }
+    .hn-status, .hn-side-btn { width: auto; }
+    .main { height: auto; }
+    .topbar { padding: 0 16px; }
+    #content { padding: 20px 16px 48px; overflow: visible; }
+    .hn-settings { left: 16px; }
+    .hn .kpis, .hn .kpis.four, .hn-buckets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hn-two, .hn-grid { grid-template-columns: 1fr; }
+    .hn-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hn-tk-form { grid-template-columns: 1fr 1fr; }
+    .hn-tk-form .wide { grid-column: 1 / -1; }
+  }
+}
+@media (prefers-reduced-motion: reduce) { html[data-layout="hernan"] * { transition: none !important; } }
+
+/* ---------------------------------------------------------------- hn- components
+   The hn- classes, drawn by Main view's Today page, radar box and adoption block (today.js,
+   radar.js, adoption.js) and by hernan.js in Hernan view. The selector names both views; when
+   Hernan view is removed, only "hernan" leaves it. These rules stay for Main view. */
 html:is([data-layout="hernan"], [data-layout="main"]) {
   /* ---- the pages (inside .hn), the account box (.hn-acct), Settings and the radar box (.hn-radar) ---- */
   :is(.hn, .hn-acct, .hn-settings, .hn-radar) :is(input:not([type="checkbox"]), select, textarea) { width: auto; padding: 9px 12px; border: 1px solid var(--border2); border-radius: 9px; background: var(--bg2); color: var(--text); font-size: 13.5px; }
@@ -1040,40 +1081,6 @@ html:is([data-layout="hernan"], [data-layout="main"]) {
   .hn-rc-check:checked { border-color: var(--accent); background: var(--accent); }
   .hn-rc-check:checked::after { content: ""; position: absolute; top: 1.5px; left: 5px; width: 5px; height: 10px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 }
-html[data-layout="hernan"][data-theme="dark"] .sidebar { background: linear-gradient(180deg, color-mix(in srgb, var(--side-bg) 70%, #000), color-mix(in srgb, var(--side-bg) 45%, #000)); }
-html[data-layout="hernan"][data-theme="dark"] :is(dialog.modal, dialog#drawer)::backdrop { background: rgba(3,7,5,.7); }
-@media (prefers-color-scheme: dark) {
-  html[data-layout="hernan"]:not([data-theme="light"]) .sidebar { background: linear-gradient(180deg, color-mix(in srgb, var(--side-bg) 70%, #000), color-mix(in srgb, var(--side-bg) 45%, #000)); }
-  html[data-layout="hernan"]:not([data-theme="light"]) :is(dialog.modal, dialog#drawer)::backdrop { background: rgba(3,7,5,.7); }
-}
-@media (max-width: 1180px) {
-  html[data-layout="hernan"] .hn .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  html[data-layout="hernan"] .hn-buckets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 860px) {
-  html[data-layout="hernan"] {
-    & body { overflow: auto; }
-    .app { grid-template-columns: 1fr; height: auto; }
-    .sidebar { flex-direction: column; flex-wrap: nowrap; align-items: stretch; height: auto; overflow: visible; }
-    .hn-brand { flex-direction: row; align-items: center; justify-content: space-between; padding: 12px 14px; }
-    .view-pick { padding: 10px 14px 0; }
-    .nav { flex: 0 0 auto; order: 0; padding: 6px 8px; }
-    .nav-sep { margin: 4px 6px; }
-    .sidebar-foot, .foot-own { flex-direction: row; flex-wrap: wrap; align-items: center; }
-    .sidebar-foot { margin: 0; padding: 8px 10px; }
-    .hn-status, .hn-side-btn { width: auto; }
-    .main { height: auto; }
-    .topbar { padding: 0 16px; }
-    #content { padding: 20px 16px 48px; overflow: visible; }
-    .hn-settings { left: 16px; }
-    .hn .kpis, .hn .kpis.four, .hn-buckets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .hn-two, .hn-grid { grid-template-columns: 1fr; }
-    .hn-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .hn-tk-form { grid-template-columns: 1fr 1fr; }
-    .hn-tk-form .wide { grid-column: 1 / -1; }
-  }
-}
-@media (prefers-reduced-motion: reduce) { html[data-layout="hernan"] * { transition: none !important; } }
 
 /* ---------------------------------------------------------------- Main view
    Felipe's pages with Today (today.js, the hn- classes) and My tasks (tasks.js, the ha-
