@@ -1824,7 +1824,7 @@ var endpoints = [][3]string{
 	{"GET", "/api/accounts/:id", "Get one account, including all of its notes"},
 	{"PATCH", "/api/accounts/:id", "Update account fields. A person may change risk, cadence, mtmComments and the contact tracking, and \"extra_notes\" adds a note. Every other field (names and their links, slackChannel, details, arr, termEnd, ews, \"opportunities\", …) is filled in by an update and needs the header X-MiniCRM-Source: ai"},
 	{"DELETE", "/api/accounts/:id", "Delete an account"},
-	{"PUT", "/api/accounts/:id/contract", "Record a contract outcome: Renewed / Churned / New CSM / null to clear"},
+	{"PUT", "/api/accounts/:id/contract", "Record a contract outcome: Renewed / Churned / New CSM / null to clear (API only: the account panel has no form for it)"},
 	{"GET", "/api/accounts/:id/activity", "Change history for one account"},
 	{"GET", "/api/accounts/:id/notes", "Notes on one account, newest first"},
 	{"POST", "/api/accounts/:id/notes", "Add a timestamped note: { \"text\": \"...\" }"},

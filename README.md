@@ -112,7 +112,8 @@ These values cannot be edited here. They are filled in by an update: **Update da
 | --- | --- | --- |
 | Risk flag, cadence, notes | The account panel | MiniCRM only |
 | Contact status, last contact, channel, follow-up date and task | Hernan view | MiniCRM only |
-| Contract outcome (Renewed, Churned, New CSM) | The account panel, **Update Contract Info** | MiniCRM only |
+| Contract outcome (Renewed, Churned, New CSM) | The API only (`PUT /api/accounts/:id/contract`); the account panel no longer has a form for it | MiniCRM only |
+| A new line of a renewal's CSG notes | The account panel, **Adoption & recommendations**, **Add to CSG notes** | Salesforce first, then MiniCRM |
 | MTM comments | The account panel | MiniCRM, and Salesforce |
 | A renewal's risk amounts, renewal status, CSG notes, next step and current status | Haroldo view, **Edit** | Salesforce first, then MiniCRM |
 | A Salesforce task's status and comments | Haroldo view, **My tasks** | Salesforce first, then MiniCRM |
@@ -147,7 +148,7 @@ An account's data changes in four ways, and MiniCRM shows each with a label that
 | **Update data** | Salesforce → MiniCRM | MiniCRM read the account from Salesforce itself (the **Update from Salesforce** button). No AI | `sfUpdatedAt` |
 | **AI** | Salesforce → MiniCRM | Your AI assistant wrote what it read in Salesforce, Snowflake and Slack (API calls with header `X-MiniCRM-Source: ai`; the older value `claude-code` still works) | `aiUpdatedAt` |
 | **Human** | MiniCRM → Salesforce | A change you saved here was written to Salesforce: a renewal's risk amounts, status, CSG notes, next step or current status, a task's status or comments, or MTM comments. The fields are named under the date | `sfPushedAt`, `sfPushedWhat` |
-| **Human** | MiniCRM only | You recorded a contract outcome under **Update Contract Info**. It was not sent to Salesforce | `manualUpdatedAt` |
+| **Human** | MiniCRM only | A contract outcome was recorded through the API (the account panel has no form for it any more). It was not sent to Salesforce | `manualUpdatedAt` |
 
 You see them in three places:
 
@@ -163,20 +164,11 @@ Things to know:
 - An update of the whole book is recorded when you run one with **Update from Salesforce**, or when the AI imports more than one account in one call. Until one of those has run, the line says "whole book: none recorded" and shows the account that was updated last.
 - **Update data** at the top of the account panel updates that one account.
 
-`manualUpdatedAt` is set whenever a person changes a renewal value: a contract outcome recorded here, or a renewal status changed in Haroldo view, which also goes to Salesforce. Neither kind of update from Salesforce sets it. When an account has both this date and the AI's, a line under the four dates says which came later, how long ago that was, and how long after the other one — for example "Changed by hand 6 days ago, 1 h 51 min after the AI's last update" or "Updated by the AI yesterday, 3 days after the last change by hand". The older of the two is shown in red: the newer one may have replaced its values. The **Activity** page lists exactly what changed.
+`manualUpdatedAt` is set whenever a person changes a renewal value: a contract outcome recorded through the API, or a renewal status changed in Haroldo view, which also goes to Salesforce. Neither kind of update from Salesforce sets it. When an account has both this date and the AI's, a line under the four dates says which came later, how long ago that was, and how long after the other one — for example "Changed by hand 6 days ago, 1 h 51 min after the AI's last update" or "Updated by the AI yesterday, 3 days after the last change by hand". The older of the two is shown in red: the newer one may have replaced its values. The **Activity** page lists exactly what changed.
 
-#### Update Contract Info (manual fallback)
+#### Contract outcome (API only)
 
-Use this when a renewal decision has been made and you're not going through AI. Choose an **Outcome** and click **Apply**:
-
-| Outcome | What happens |
-| --- | --- |
-| **Renewed** | Account stays Active, renewal status shows Green, and you enter the new ARR, term end and AutoRenew. The account moves to the bucket that fits the new values. |
-| **Churned** | Account becomes Inactive. |
-| **New CSM** | Account becomes Inactive (reassigned to a new CSM). |
-| **No change** | Clears any previously recorded contract update. |
-
-When **Renewed** is chosen, the **Last change on** date is recorded so you can see when the update was applied. A new data import overwrites these values. Edits here are changes by hand that stay in MiniCRM: they set `manualUpdatedAt` and show under **Last update** as **Human · MiniCRM only**.
+The account panel no longer has an **Update Contract Info** section. A renewal decision is still recorded with `PUT /api/accounts/:id/contract` (see below), and an account that has one keeps showing it: **Renewed** keeps the account Active with renewal status Green and the new ARR, term end and AutoRenew; **Churned** and **New CSM** make it Inactive; `{"outcome": null}` clears it. A new data import overwrites these values. The call sets `manualUpdatedAt` and shows under **Last update** as **Human · MiniCRM only**.
 
 #### Via the API (curl)
 
@@ -193,7 +185,7 @@ curl -X PATCH http://127.0.0.1:4300/api/accounts/1 \
   -H "Content-Type: application/json" \
   -d '{"risk": "Yes", "cadence": "Weekly"}'
 
-# Record a contract outcome: stamps manualUpdatedAt (unless X-MiniCRM-Source: ai is sent)
+# Record a contract outcome (API only, no form in the app): stamps manualUpdatedAt (unless X-MiniCRM-Source: ai is sent)
 curl -X PUT http://127.0.0.1:4300/api/accounts/1/contract \
   -H "Content-Type: application/json" \
   -d '{"outcome": "Renewed", "newArr": 7000, "newTermEnd": "2031-01-31", "newAutorenew": true}'
@@ -249,7 +241,7 @@ Main view has the look of Felipe view, and its menu has seven pages: **Today**, 
 - Above the table of **Book of business** is the chart **ARR by renewal fiscal quarter**: one bar per quarter, by the term end of the accounts, with the ARR and the number of accounts. Clicking a bar sets the table's **Fiscal quarter** filter, and clicking it again takes the filter off. The bars follow the other filters and the search, so a bar counts the accounts the table lists once you click it. The darker bar is the current quarter.
 - **Radar** is the same account table for the active accounts that meet any radar criterion, with one more column that is always shown, **Why**: the signals each account meets and, under them, the line the AI wrote with its date. No other table has that column. Its filters have one more list, **Criterion**, which keeps the accounts that meet that one criterion. The table is in radar order (P1 before P2, then the accounts that meet most criteria, then the largest ARR) until you click a column header; opening the page again brings that order back. The criteria and their values are the ones set under **Radar criteria** in the left menu. Accounts with no ARR are never on radar. The number next to **Radar** in the menu is how many accounts are on radar.
 - **Today** is the daily work list: the accounts to start with, the week's meetings, calls to write up, mail and Slack messages waiting for your reply, follow-ups and Salesforce tasks, with buttons to log a contact or move a follow-up. Clicking anywhere on an account's row (in Start here, Waiting for your reply, Follow-ups and Salesforce tasks) opens the account panel; the buttons and links in the row keep their own action. **See every account on radar** opens the **Radar** page.
-- In the account panel, **Adoption & recommendations** lists the account's **open opportunities**, one card each: type, stage, term end, auto-renew, status, renewal amount, the three risk amounts, next step, current status and CSG notes. When the account has several active subdomains, the block opens by itself and has a tab per subdomain after **All**: a subdomain's tab shows its ARR, plan and EWS, its own usage figures and the opportunities that name it. An opportunity that names no active subdomain is listed under **All** only. The tabs appear after the account's next **Update data**. The recommendations are for the whole account and show under every tab.
+- In the account panel, **Adoption & recommendations** lists the account's **open opportunities**, one card each: type, stage, term end, auto-renew, status, renewal amount, the three risk amounts, next step, current status and CSG notes. Under the CSG notes of each opportunity, **Add to CSG notes** puts a new entry on top (`2026/12/18 - JD: text`, today's date and your initials) and keeps the old notes below it; it is written to Salesforce with `sf` like any edit of a renewal (if Salesforce holds newer notes, the entry goes on top of those). When the account has several active subdomains, the block opens by itself and has a tab per subdomain after **All**: a subdomain's tab shows its ARR, plan and EWS, its own usage figures and the opportunities that name it. An opportunity that names no active subdomain is listed under **All** only. The tabs appear after the account's next **Update data**. The recommendations are for the whole account and show under every tab.
 - Under the pages, the left menu has three buttons: **About you** (the name, email and initials that Update data and the AI request use; **Not set** shows in amber until the name is filled in), **Radar criteria** and **ARR threshold**. The threshold and the criteria shape Today and Radar. They are the same two settings as in Hernan view's Settings, so the two views always agree.
 - **My tasks** is the board of your open Salesforce tasks, where a change of status or comments is saved to Salesforce. Above it, the accounts with several active tasks show which ones are duplicates or overlap.
 
@@ -375,6 +367,7 @@ Three kinds of edits made by you are written to Salesforce, all with the Salesfo
 | --- | --- | --- |
 | A renewal's risk amounts, renewal status, CSG notes, next step and current status | Haroldo view, **Edit** | The same fields of the Opportunity |
 | A line added with **Add to CSG Notes** | Hernan view, Today | The top of the Opportunity's CSG notes |
+| A line added with **Add to CSG notes** | The account panel, under each open opportunity | The top of the Opportunity's CSG notes |
 | A Salesforce task's status and comments | Haroldo view, **My tasks** | Status and Comments of the Task |
 | MTM comments | The account panel in Felipe view | See [Sending MTM comments to Salesforce](#sending-mtm-comments-to-salesforce) |
 

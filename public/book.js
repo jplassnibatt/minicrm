@@ -41,6 +41,8 @@ window.Book = (() => {
   const dayOf = s => (!s ? null : s.length > 10 ? localDay(new Date(s)) : s);
   // The day the server counts from, so every view agrees with the "days to renewal" it sends.
   const today = () => data.asOf || localDay(new Date());
+  // The CSM's initials, as they start an entry of the CSG notes: the ones set under About you, else those of the name.
+  const initials = () => String(data.settings.csmInitials || '').trim() || String(data.settings.csmName || '').split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('').slice(0, 3) || 'XX';
   const hhmm = s => { const d = new Date(s); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
   const maxDate = (...ds) => ds.filter(Boolean).sort().pop() || null;
 
@@ -317,7 +319,7 @@ ${who}
   const showing = (layout, page) => state.layout === layout && state.view === page;
 
   return {
-    data, ensure, pad2, daysBetween, addDays, localDay, dayOf, today, hhmm, maxDate, fiscalQ, fqLabel, nextFq,
+    data, ensure, pad2, daysBetween, addDays, localDay, dayOf, today, initials, hhmm, maxDate, fiscalQ, fqLabel, nextFq,
     active, onFile, account, isRenewal, renewals, primaryRenewal, replaceAccount, patchAccount, lastAiUpdate, lastSfUpdate,
     sfBase, sfUrl, accountUrl, sfTaskId, ext, sum, plural, csvCell, download, copy, sortHead, sortBy,
     openModal, closeModal, modalHead, openUpdateRequest, openProfile, saveSettings, loadPicklists, showing,

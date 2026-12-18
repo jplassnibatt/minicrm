@@ -221,14 +221,14 @@ const engagementCell = a => `<div>${touch('Email', a.lastEmail, a.lastEmailDaysA
 
 // ------------------------------------------------------------------ last updates
 // Data moves three ways between Salesforce and MiniCRM, and a fourth kind of change moves
-// nothing: a contract outcome a person records here, which stays here. MiniCRM keeps when each
+// nothing: a contract outcome recorded through the API, which stays here. MiniCRM keeps when each
 // last happened: on every account (sfUpdatedAt, aiUpdatedAt, sfPushedAt, manualUpdatedAt) and
 // for the book (GET /api/updates).
 const UPDATE_KINDS = {
   sf: { who: 'Update data', pill: 'blue', dir: 'Salesforce → MiniCRM', how: 'MiniCRM read Salesforce itself with the sf command, from the Update data button. No AI.' },
   ai: { who: 'AI', pill: 'purple', dir: 'Salesforce → MiniCRM', how: 'Your AI assistant wrote what it read in Salesforce, Snowflake and Slack.' },
   push: { who: 'Human', pill: 'amber', dir: 'MiniCRM → Salesforce', how: 'A change you saved in MiniCRM was written to Salesforce.' },
-  local: { who: 'Human', pill: 'amber', dir: 'MiniCRM only', how: 'A contract outcome you recorded in MiniCRM under Update Contract Info. It was not sent to Salesforce.' },
+  local: { who: 'Human', pill: 'amber', dir: 'MiniCRM only', how: 'A contract outcome was recorded in MiniCRM through the API. It was not sent to Salesforce.' },
 };
 const kindTag = k => `<span class="pill ${UPDATE_KINDS[k].pill}" title="${esc(UPDATE_KINDS[k].how)}">${UPDATE_KINDS[k].who}</span>`;
 const newestOf = list => list.filter(u => u && u.at).sort((x, y) => new Date(y.at) - new Date(x.at))[0] || null;
@@ -780,7 +780,7 @@ curl -X PATCH ${o}/api/buckets/${s0} \\
   -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
   -d '{"name": "Renamed bucket"}'</pre></div>
     <div class="panel panel-pad"><h3>Record a renewal</h3>
-      <p>The bucket is recomputed from the new values. Send <code>{"outcome": null}</code> to undo.</p>
+      <p>The bucket is recomputed from the new values. Send <code>{"outcome": null}</code> to undo. The account panel has no form for this; it is API only.</p>
       <pre>curl -X PUT ${o}/api/accounts/1/contract \\
   -H "MiniCRM-X-Key: $MINICRM_APIKEY" \\
   -d '{"outcome": "Renewed", "newArr": 42000, "newTermEnd": "2027-12-19", "newAutorenew": true}'</pre></div>
@@ -812,15 +812,6 @@ const drawerTitleHtml = a => `<h2>${linked(a.name, a.accountLink)}</h2>
   <div class="tags">${bucketPill(a)}<span class="pill ${a.status === 'Active' ? 'green' : ''}">${a.status}</span>${a.renewalStatus ? statusPill(a.renewalStatus) : ''}</div>
   <div class="last-upd-line">${lastUpdateLine(a)}</div>`;
 const drawerSummaryHtml = a => (a.inactiveReason ? `<div class="notice">${esc(a.inactiveReason)}${a.inactiveSince ? ' · since ' + fmtDate(a.inactiveSince) : ''}</div>` : '');
-
-const outcomeHint = o => {
-  if (!o) return '';
-  return {
-    Renewed: 'Account stays Active, renewal status shows Green, and it moves to the bucket for the new values.',
-    Churned: 'Account becomes Inactive.',
-    'New CSM': 'Account becomes Inactive (reassigned to a new CSM).',
-  }[o] || '';
-};
 
 // Calculated values shown under the fact they derive from.
 function fieldHints(a) {
@@ -866,9 +857,7 @@ const notesListHtml = notes => (notes.length
 
 function drawerHtml(a) {
   state.account = a;
-  const c = a.contract, s = a.source;
   const seg = ['', 'Yes', 'No'].map(v => `<button type="button" data-risk="${v}" class="${(a.risk || '') === v ? 'active' : ''}">${v === '' ? 'Not set' : v === 'Yes' ? 'At risk' : 'Not at risk'}</button>`).join('');
-  const renewed = c.outcome === 'Renewed';
   return `<div class="drawer-head">
       <div id="drawer-title">${drawerTitleHtml(a)}</div>
       <div class="drawer-tools">
@@ -881,7 +870,7 @@ function drawerHtml(a) {
       <div>
         <h3 class="section-title">Account details</h3>
         <div id="details-view">${detailsViewHtml(a)}</div>
-        <small class="muted">${renewed ? 'A renewal is recorded below, so its values are what count for the bucket. ' : ''}Filled in by Update data and your AI assistant. These values cannot be edited here.</small>
+        <small class="muted">Filled in by Update data and your AI assistant. These values cannot be edited here.</small>
       </div>
       <div>
         <h3 class="section-title">Tracking</h3>
@@ -907,25 +896,6 @@ function drawerHtml(a) {
         <div id="note-list" class="note-list">${notesListHtml(state.notes)}</div>
       </div>
       <div id="sync-info">${syncInfoHtml(a)}</div>
-      <div>
-        <h3 class="section-title">Update Contract Info</h3>
-        <p class="muted">Record a renewal decision. The account stays in AI's sync flow — this UI is a manual fallback. Changes here count as a change by hand: they stay in MiniCRM, and show under Last update as "Human · MiniCRM only".</p>
-        <div class="box">
-          <label class="field"><span>Outcome</span><select id="f-outcome">
-            <option value="">No change</option>${state.meta.contractOutcomes.map(o => `<option ${c.outcome === o ? 'selected' : ''}>${o}</option>`).join('')}</select>
-            <small class="muted">${outcomeHint(c.outcome)}</small></label>
-          <div id="renew-fields" ${renewed ? '' : 'hidden'}>
-            <div class="row2">
-              <label class="field"><span>New ARR ($)</span><input id="f-newarr" type="text" inputmode="decimal" value="${c.newArr ?? ''}" placeholder="${Math.round(a.source.arr)}"></label>
-              <label class="field"><span>New term end</span><input id="f-newterm" type="date" value="${c.newTermEnd || ''}">${s.termEnd ? `<small class="muted">Current: ${fmtDate(s.termEnd)}</small>` : ''}</label>
-            </div>
-            <label class="field"><span>New AutoRenew</span><select id="f-newar">
-              <option value="">Keep current</option><option value="Yes" ${c.newAutorenew === true ? 'selected' : ''}>Yes</option><option value="No" ${c.newAutorenew === false ? 'selected' : ''}>No</option></select>${s.autorenew === null ? '' : `<small class="muted">Current: ${s.autorenew ? 'Yes' : 'No'}</small>`}</label>
-          </div>
-          <button class="btn" id="contract-apply" type="button">Apply</button>
-          ${c.updatedAt ? `<small class="muted" style="margin-left:8px">Last change on ${fmtDateTime(c.updatedAt)}</small>` : ''}
-        </div>
-      </div>
     </div>`;
 }
 
@@ -1007,6 +977,13 @@ $('#drawer').addEventListener('click', e => {
       return a;
     }, 'MTM comments refreshed from Salesforce', true).then(a => { if (!a) { btn.disabled = false; btn.textContent = 'Refresh from Salesforce'; } });
   }
+  const csgAdd = e.target.closest('[data-csg-add]');
+  if (csgAdd) {
+    const box = document.querySelector(`[data-csg-text="${csgAdd.dataset.csgAdd}"]`), text = box.value.trim();
+    if (!text) { toast('Write the note first', true); return box.focus(); }
+    csgAdd.disabled = true;
+    return save(id => Adoption.addCsgNote(id, csgAdd.dataset.csgAdd, text), 'Added to the CSG notes', true).then(a => { if (!a && csgAdd.isConnected) csgAdd.disabled = false; });
+  }
   if (e.target.closest('#acct-update')) return Book.openUpdateRequest(state.account);
   if (e.target.closest('#adopt-copy')) return Adoption.copy(state.account);
   const subTab = e.target.closest('[data-sub-tab]');
@@ -1035,12 +1012,6 @@ $('#drawer').addEventListener('click', e => {
       state.notes = a.extra_notes;
       return a;
     }, 'Note deleted').then(a => { if (a && $('#note-list')) $('#note-list').innerHTML = notesListHtml(state.notes); });
-  }
-  if (e.target.closest('#contract-apply')) {
-    const outcome = $('#f-outcome').value || null;
-    const body = { outcome };
-    if (outcome === 'Renewed') Object.assign(body, { newArr: $('#f-newarr').value.trim() || null, newTermEnd: $('#f-newterm').value || null, newAutorenew: $('#f-newar').value || null });
-    save(id => api(`/accounts/${id}/contract`, { method: 'PUT', body }), outcome ? `Marked ${outcome}` : 'Contract update cleared', true);
   }
 });
 // ------------------------------------------------------------------ bucket editor
@@ -1124,10 +1095,6 @@ $('#drawer').addEventListener('change', e => {
   if (t.dataset.field === 'mtmComments') {
     save(patch({ mtmComments: t.value.trim() === '' ? null : t.value }), 'MTM comments saved').then(a => { if (a && a.mtmSync) { showMtmStatus(a); toast(a.mtmSync.message, a.mtmSync.status === 'failed'); } });
   } else if (t.id === 'f-cadence') save(patch({ cadence: t.value || null }), 'Cadence saved');
-  else if (t.id === 'f-outcome') {
-    $('#renew-fields').hidden = t.value !== 'Renewed';
-    if (t.value === 'Renewed') $('#f-newarr').focus();
-  }
 });
 $('#page-actions').addEventListener('click', e => {
   if (e.target.closest('#update-data')) Book.openUpdateRequest(); // only updateAction draws this button

@@ -3,7 +3,7 @@
 // account's usage figures, one card per open opportunity, a tab per active subdomain when
 // the account has several ("bySub" in its usage figures), and what the AI recommended. The
 // figures and the recommendations come with the account from the API; nothing is worked out
-// or saved here.
+// or saved here, except a new line of the CSG notes of a renewal (addCsgNote).
 window.Adoption = (() => {
   const B = window.Book;
   const { str, has, fmtDate, fmtMoneyFull, ewsCell, recsOf, REC_GROUPS } = window.Radar;
@@ -53,7 +53,10 @@ window.Adoption = (() => {
     return `<div class="hn-ctx-note hn-opp"><div>${url ? B.ext(esc(o.name || 'Opportunity') + ' ↗', url, 'Open in Salesforce') : `<b>${esc(o.name || 'Opportunity')}</b>`}${withSub && o.subdomain ? ` <span class="muted">· ${esc(o.subdomain)}</span>` : ''}</div>
       <div class="s">${[o.type, o.stage, o.termEnd ? 'term end ' + fmtDate(o.termEnd) : '', o.termType, has(o.autorenew) ? `auto-renew ${o.autorenew ? 'yes' : 'no'}` : '', o.renewalStatus ? 'status ' + o.renewalStatus : ''].filter(Boolean).map(esc).join(' · ')}</div>
       <div class="s">Renewal amount ${amt(o.renewalAmount)} · risk: most likely ${amt(o.riskMostLikely)}, best ${amt(o.riskBest)}, worst ${amt(o.riskWorst)}</div>
-      ${line('Next step', o.nextStep)}${line('Current status', o.currentStatus)}${line('CSG notes', o.csgNotes)}</div>`;
+      ${line('Next step', o.nextStep)}${line('Current status', o.currentStatus)}
+      <div class="k">CSG notes</div><div class="t">${str(o.csgNotes) ? esc(o.csgNotes) : '<span class="muted">No notes yet</span>'}</div>
+      <div class="csg-add"><textarea rows="2" data-csg-text="${o.id}" placeholder="New CSG note: goes on top of the notes above, with today's date and your initials, and is written to Salesforce"></textarea>
+        <button type="button" class="hn-qa" data-csg-add="${o.id}">Add to CSG notes</button></div></div>`;
   };
   const oppsHtml = (list, withSub) => (list.length ? `<div class="hn-rec-h">Open opportunities (${list.length})</div>${list.map(oppCard(withSub)).join('')}` : '');
 
@@ -81,5 +84,25 @@ window.Adoption = (() => {
       <div class="hn-ctx-note muted">${status}</div>
       <div class="hn-ctx-note"><button type="button" class="hn-qa" id="adopt-copy">Copy a request for the AI to fill this in</button></div></details>`;
   }
-  return { html, copy: row => B.copy(prompt(row.name), 'Copied. Paste it into your AI assistant.') };
+  // Puts a new entry on top of the CSG notes of a renewal, the old notes kept below it, in
+  // Salesforce's own form ("2026/12/18 - FR: text"). Like any edit of an opportunity made by a
+  // person, MiniCRM writes it to Salesforce through sf first. If Salesforce holds newer notes
+  // than MiniCRM did (409), the entry goes on top of those instead. Answers the account.
+  async function addCsgNote(accountId, oppId, text) {
+    const entry = `${B.today().replace(/-/g, '/')} - ${B.initials()}: ${text}`;
+    const onTop = notes => { const rest = str(notes).replace(/\r\n?/g, '\n'); return rest ? entry + '\n' + rest : entry; };
+    const cur = (await api('/accounts/' + accountId)).opportunities.find(o => String(o.id) === String(oppId));
+    if (!cur) throw new Error('That renewal is no longer open.');
+    let o;
+    try {
+      o = await api('/opportunities/' + oppId, { method: 'PATCH', body: { csgNotes: onTop(cur.csgNotes) } });
+    } catch (err) {
+      const sf = err.status === 409 && err.data && err.data.conflict ? err.data.current : null;
+      if (!sf || !('csgNotes' in sf)) throw err;
+      o = await api(`/opportunities/${oppId}?force=1`, { method: 'PATCH', body: { csgNotes: onTop(sf.csgNotes) } });
+    }
+    if (o.sfSync && o.sfSync.message) toast(o.sfSync.message, o.sfSync.status === 'failed');
+    return api('/accounts/' + accountId);
+  }
+  return { html, addCsgNote, copy: row => B.copy(prompt(row.name), 'Copied. Paste it into your AI assistant.') };
 })();

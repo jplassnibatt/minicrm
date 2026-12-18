@@ -156,7 +156,7 @@ window.Today = (() => {
     return c + '…';
   };
   const capFirst = t => (t ? t[0].toUpperCase() + t.slice(1) : t);
-  const initialsOf = () => str(B.data.settings.csmInitials) || str(B.data.settings.csmName).split(/\s+/).filter(Boolean).map(w => w[0].toUpperCase()).join('').slice(0, 3) || 'XX';
+  const initialsOf = B.initials;
   const firstName = () => str(B.data.settings.csmName).split(/\s+/)[0] || '';
   // Drafts from a call's summary and next steps: a note for the account, a line for the CSG
   // Notes, the CSM's own commitments, and the start of a follow-up email.
